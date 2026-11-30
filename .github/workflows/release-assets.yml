@@ -72,6 +72,8 @@ jobs:
           if [ "$(npm view "ai-loops@$version" version 2>/dev/null)" = "$version" ]; then echo "ai-loops@$version is already published"; exit 0; fi
           npm version --no-git-tag-version "$version"
           if ! npm publish --access public; then
+            # npm logs why the OIDC token exchange failed only to its debug log.
+            grep -ih 'oidc\|trusted\|provenance' ~/.npm/_logs/*-debug-0.log || true
             echo "::error::npm publish failed. On npmjs.com, ai-loops > Settings > Trusted publishing must list GitHub Actions publishers for arxdsilva/ai-loops with the workflow files ci.yml and release-assets.yml, no environment, and direct npm publish allowed."
             exit 1
           fi
