@@ -7,12 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 )
-
-// skipDirs are never searched for rule files: dependencies and build output.
-var skipDirs = []string{"node_modules", "vendor", "target", "build", "dist", "_build", "deps"}
 
 // Tree reads files below Root.
 type Tree struct{ Root string }
@@ -35,32 +30,6 @@ func (t Tree) Glob(pattern string) ([]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// Find walks the tree for files named one of names, skipping hidden,
-// dependency and build directories.
-func (t Tree) Find(names []string) ([]string, error) {
-	var out []string
-	err := filepath.WalkDir(t.Root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if p == t.Root {
-				return err
-			}
-			return nil // an unreadable subtree holds no rules we can read
-		}
-		if d.IsDir() {
-			n := d.Name()
-			if p != t.Root && (strings.HasPrefix(n, ".") || slices.Contains(skipDirs, n)) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if slices.Contains(names, d.Name()) && d.Type().IsRegular() {
-			out = append(out, t.rel(p))
-		}
-		return nil
-	})
-	return out, err
 }
 
 func (t Tree) rel(p string) string {

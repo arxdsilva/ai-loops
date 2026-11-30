@@ -49,7 +49,7 @@ func TestDecideSkips(t *testing.T) {
 			t.Errorf("skip = %v, want every step but clarify", got)
 		}
 	})
-	t.Run("standard skips nothing", func(t *testing.T) {
+	t.Run("standard skips nothing while the rules are not cached", func(t *testing.T) {
 		if got := Decide(Signals{Kind: TaskFeature, Files: 9}).Skip; got != nil {
 			t.Errorf("skip = %v, want none", got)
 		}

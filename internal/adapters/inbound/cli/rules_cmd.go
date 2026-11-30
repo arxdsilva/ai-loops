@@ -19,7 +19,7 @@ import (
 
 // RulesCache is the project-rules cache.
 type RulesCache interface {
-	Key(packFiles []string) (string, error)
+	Key(packFiles []string, loopsRules []byte) (string, error)
 	Lookup(key string) (rulescache.Entry, bool, error)
 	Save(key, runID string, brief []byte) (bool, error)
 }
@@ -32,18 +32,36 @@ type rulesCheck struct {
 	err      error
 }
 
-// packConfigFiles lists each detected pack's config files, relative to the
-// project root (the practices-researcher reads them, so they key the cache).
-func (a *App) packConfigFiles() []string {
+// loopsRuleSpecs are the loops rules a project-rule conflict is measured
+// against, besides each detected pack's specs/languages/<id>/RULES.md.
+var loopsRuleSpecs = []string{"specs/ARCHITECTURE.md", "specs/SOLID.md", "specs/TESTING.md", "specs/REPO_PRACTICES.md", "specs/ENGINEERING.md"}
+
+// rulesInputs lists each detected pack's config files, relative to the
+// project root, and the text of the loops rules they are compared with: the
+// practices-researcher reads both, so both key the cache.
+func (a *App) rulesInputs() ([]string, []byte) {
+	var specs []byte
+	read := func(p string) {
+		if a.Source == nil {
+			return
+		}
+		if b, err := fs.ReadFile(a.Source, p); err == nil {
+			specs = append(specs, b...)
+		}
+	}
+	for _, p := range loopsRuleSpecs {
+		read(p)
+	}
 	if a.Langs == nil {
-		return nil
+		return nil, specs
 	}
 	ds, err := a.Langs.Detect(a.Root, a.Languages)
 	if err != nil {
-		return nil
+		return nil, specs
 	}
 	var out []string
 	for _, d := range ds {
+		read("specs/languages/" + d.ID + "/RULES.md")
 		rel := d.Root
 		if filepath.IsAbs(rel) {
 			if r, err := filepath.Rel(a.Root, rel); err == nil {
@@ -54,14 +72,14 @@ func (a *App) packConfigFiles() []string {
 			out = append(out, path.Join(filepath.ToSlash(rel), f))
 		}
 	}
-	return out
+	return out, specs
 }
 
 func (a *App) checkRules() rulesCheck {
 	if a.Rules == nil {
 		return rulesCheck{}
 	}
-	key, err := a.Rules.Key(a.packConfigFiles())
+	key, err := a.Rules.Key(a.rulesInputs())
 	if err != nil {
 		return rulesCheck{ran: true, err: err}
 	}
@@ -130,7 +148,7 @@ func (a *App) saveRules(ctx context.Context, runID string) {
 	if err != nil {
 		return
 	}
-	key, err := a.Rules.Key(a.packConfigFiles())
+	key, err := a.Rules.Key(a.rulesInputs())
 	if err == nil {
 		var saved bool
 		if saved, err = a.Rules.Save(key, runID, brief); err == nil && saved {

@@ -1,7 +1,7 @@
 ---
 name: work
 description: Work a ticket, issue or task end to end with the loops workflow (research, plan, parallel implementation, QA, product proof, PR, reflection). Use when the user asks to work, implement or ship a ticket/issue, or invokes /loops:work.
-argument-hint: "<ticket ref or text> [--ask phases|all] [--approve] [--no-pr] [--full] [--models=cheap] [--max-agents N] [--budget phase=200k,...] [--agents phase=N,...] [--roles phase=role,...]"
+argument-hint: "<ticket ref or text> [--ask phases|all] [--approve] [--no-pr] [--full] [--clarify] [--models=cheap] [--max-agents N] [--budget phase=200k,...] [--agents phase=N,...] [--roles phase=role,...]"
 ---
 
 # /loops:work - the lead's orchestrator

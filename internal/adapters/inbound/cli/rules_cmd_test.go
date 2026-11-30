@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/arxdsilva/ai-loops/internal/application/rulescache"
 	"github.com/arxdsilva/ai-loops/internal/domain/run"
@@ -31,8 +32,6 @@ func (m ruleTree) Glob(p string) ([]string, error) {
 	}
 	return out, nil
 }
-
-func (m ruleTree) Find([]string) ([]string, error) { return nil, nil }
 
 type ruleStore map[string][]byte
 
@@ -115,5 +114,17 @@ func TestTriageUsesTheRulesCache(t *testing.T) {
 	}
 	if _, ok := e.runFile(t, "research/practices.md"); ok {
 		t.Errorf("a miss wrote a brief")
+	}
+}
+
+func TestRulesInputsReadTheLoopsRules(t *testing.T) {
+	a := &App{Source: fstest.MapFS{
+		"specs/SOLID.md":    {Data: []byte("solid")},
+		"specs/TESTING.md":  {Data: []byte("testing")},
+		"specs/WORKFLOW.md": {Data: []byte("not a rule book")},
+	}}
+	files, specs := a.rulesInputs()
+	if files != nil || string(specs) != "solidtesting" {
+		t.Errorf("rulesInputs = %v, %q", files, specs)
 	}
 }

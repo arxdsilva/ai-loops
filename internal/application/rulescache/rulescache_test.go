@@ -28,18 +28,6 @@ func (m memFiles) Glob(pattern string) ([]string, error) {
 	return out, nil
 }
 
-func (m memFiles) Find(names []string) ([]string, error) {
-	var out []string
-	for p := range m {
-		for _, n := range names {
-			if path.Base(p) == n {
-				out = append(out, p)
-			}
-		}
-	}
-	return out, nil
-}
-
 type memStore map[string][]byte
 
 func (m memStore) Get(key string) ([]byte, bool, error) { b, ok := m[key]; return b, ok, nil }
@@ -66,27 +54,34 @@ none
 func TestKeyFollowsTheRuleFiles(t *testing.T) {
 	files := memFiles{"AGENTS.md": "a", "pkg/x/AGENTS.md": "b", ".golangci.yml": "c", "main.go": "package main"}
 	c := Cache{Files: files, Store: memStore{}, Version: "1.0.0"}
-	k1, err := c.Key([]string{".golangci.yml", "./.editorconfig"})
+	rules := []byte("SOLID rules")
+	k1, err := c.Key([]string{".golangci.yml", "./.editorconfig"}, rules)
 	if err != nil || len(k1) != 24 {
 		t.Fatalf("key %q, %v", k1, err)
 	}
-	same, _ := c.Key([]string{".golangci.yml", ".editorconfig"})
+	same, _ := c.Key([]string{".golangci.yml", ".editorconfig"}, rules)
 	if same != k1 {
 		t.Errorf("a missing pack file or ./ prefix changed the key")
 	}
-	files["main.go"] = "package main // edited"
-	if k, _ := c.Key([]string{".golangci.yml"}); k != k1 {
-		t.Errorf("a source edit changed the key")
-	}
 	for name, change := range map[string]func(){
+		"a source edit":     func() { files["main.go"] = "package main // edited" },
 		"package AGENTS.md": func() { files["pkg/x/AGENTS.md"] = "b2" },
-		"pack config":       func() { files[".golangci.yml"] = "c2" },
-		"new CONTRIBUTING":  func() { files["CONTRIBUTING.md"] = "d" },
 		"loops version":     func() { c.Version = "1.1.0" },
 	} {
-		before, _ := c.Key([]string{".golangci.yml"})
 		change()
-		if after, _ := c.Key([]string{".golangci.yml"}); after == before {
+		if k, _ := c.Key([]string{".golangci.yml"}, rules); k != k1 {
+			t.Errorf("%s changed the key", name)
+		}
+	}
+	for name, change := range map[string]func(){
+		"root AGENTS.md":   func() { files["AGENTS.md"] = "a2" },
+		"pack config":      func() { files[".golangci.yml"] = "c2" },
+		"new CONTRIBUTING": func() { files["CONTRIBUTING.md"] = "d" },
+		"loops rules":      func() { rules = []byte("SOLID rules v2") },
+	} {
+		before, _ := c.Key([]string{".golangci.yml"}, rules)
+		change()
+		if after, _ := c.Key([]string{".golangci.yml"}, rules); after == before {
 			t.Errorf("%s did not change the key", name)
 		}
 	}
@@ -112,7 +107,7 @@ func TestSaveAndLookup(t *testing.T) {
 		t.Errorf("section %q", e.Section)
 	}
 	b := Brief(e)
-	if !strings.Contains(b, "tabs win") || !strings.Contains(b, "## Open questions") || !strings.Contains(b, "since run run-1") {
+	if !strings.Contains(b, "tabs win") || !strings.Contains(b, "## Open questions") || !strings.Contains(b, "since run run-1") || !strings.Contains(b, "package AGENTS.md") {
 		t.Errorf("brief %q", b)
 	}
 	// A brief copied from the cache is never saved back.
@@ -135,11 +130,11 @@ func TestLookupRejectsAForeignFile(t *testing.T) {
 
 type failFiles struct{ memFiles }
 
-func (failFiles) Find([]string) ([]string, error) { return nil, errors.New("walk failed") }
+func (failFiles) Glob(string) ([]string, error) { return nil, errors.New("bad pattern") }
 
-func TestKeyReportsAWalkError(t *testing.T) {
+func TestKeyReportsAGlobError(t *testing.T) {
 	c := Cache{Files: failFiles{memFiles{}}}
-	if _, err := c.Key(nil); err == nil || !strings.Contains(err.Error(), "walk failed") {
+	if _, err := c.Key(nil, nil); err == nil || !strings.Contains(err.Error(), "bad pattern") {
 		t.Errorf("err = %v", err)
 	}
 }

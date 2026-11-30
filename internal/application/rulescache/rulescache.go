@@ -20,24 +20,19 @@ const Heading = "## Project rules that supersede loops"
 // copied from the cache is never saved back.
 const Marker = "<!-- loops rules cache"
 
-// RuleFiles are the project files the practices-researcher scans first
-// (agents/practices-researcher.md step 0): slash patterns relative to the
-// project root. AgentDocs adds every AGENTS.md and CLAUDE.md below it.
+// RuleFiles are the project-wide rule files the practices-researcher scans
+// first (agents/practices-researcher.md step 0): slash patterns relative to
+// the project root. Package AGENTS.md files are not among them: their
+// conflicts are per ticket and never cached.
 var RuleFiles = []string{
 	"AGENTS.md", "CLAUDE.md", ".cursorrules", ".cursor/rules/*", ".cursor/rules/*/*",
 	"CONTRIBUTING*", ".github/CONTRIBUTING*", "docs/CONTRIBUTING*", ".loops/config.json",
 }
 
-// AgentDocs are the per-package rule files, found anywhere in the tree.
-var AgentDocs = []string{"AGENTS.md", "CLAUDE.md"}
-
 // Files reads the project tree. Paths are slash paths relative to the root.
 type Files interface {
 	ReadFile(rel string) ([]byte, error)
 	Glob(pattern string) ([]string, error)
-	// Find lists the files below the root named one of names, skipping
-	// hidden, vendored and dependency directories.
-	Find(names []string) ([]string, error)
 }
 
 // Store holds the cache entries by key. Put is atomic and keeps an existing
@@ -51,7 +46,7 @@ type Store interface {
 type Cache struct {
 	Files   Files
 	Store   Store
-	Version string // the loops version: its rules are half of every conflict
+	Version string // the loops version, recorded in each entry (not keyed: a release would empty the cache)
 }
 
 // Entry is a cached section and where it came from.
@@ -61,9 +56,11 @@ type Entry struct {
 	Section string // the section, heading included
 }
 
-// Key hashes the loops version and every rule file that exists, plus the
-// language packs' config files (packFiles, relative to the root).
-func (c Cache) Key(packFiles []string) (string, error) {
+// Key hashes loopsRules (the text of the loops rules a conflict is measured
+// against: the specs and the detected packs' rule books), every project-wide
+// rule file that exists and the language packs' config files (packFiles,
+// relative to the root).
+func (c Cache) Key(packFiles []string, loopsRules []byte) (string, error) {
 	var files []string
 	for _, p := range RuleFiles {
 		m, err := c.Files.Glob(p)
@@ -72,11 +69,6 @@ func (c Cache) Key(packFiles []string) (string, error) {
 		}
 		files = append(files, m...)
 	}
-	docs, err := c.Files.Find(AgentDocs)
-	if err != nil {
-		return "", fmt.Errorf("rules: %w", err)
-	}
-	files = append(files, docs...)
 	for _, f := range packFiles {
 		if f = path.Clean(strings.TrimPrefix(f, "./")); f != "." && !strings.HasPrefix(f, "../") {
 			files = append(files, f)
@@ -85,7 +77,8 @@ func (c Cache) Key(packFiles []string) (string, error) {
 	slices.Sort(files)
 	files = slices.Compact(files)
 	h := sha256.New()
-	fmt.Fprintf(h, "loops %s\n", c.Version)
+	fmt.Fprintf(h, "loops rules %d\n", len(loopsRules))
+	h.Write(loopsRules)
 	for _, f := range files {
 		b, err := c.Files.ReadFile(f)
 		if err != nil {
@@ -131,7 +124,8 @@ func (c Cache) Save(key, runID string, brief []byte) (bool, error) {
 func Brief(e Entry) string {
 	return fmt.Sprintf("%s key=%s run=%s -->\n# Practices (from the rules cache)\n\n"+
 		"Triage skipped the practices-researcher: the project's rule files are unchanged since run %s, "+
-		"so this brief holds only that run's project-rules section. Take the other practices from the specs and the pack's rule book (WORKFLOW §2.8).\n\n"+
+		"so this brief holds only that run's section for the project-wide rule files. It does not cover package AGENTS.md files: "+
+		"the planner and each lane read the nearest one (ROLES.md \"Project rules first\"). Take the other practices from the specs and the pack's rule book (WORKFLOW §2.8).\n\n"+
 		"%s\n\n## Open questions\n\nnone\n", Marker, e.Key, e.Run, e.Run, e.Section)
 }
 

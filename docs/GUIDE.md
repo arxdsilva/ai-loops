@@ -208,13 +208,13 @@ Before each spawn the lead runs `loops budget check`. If a limit would be exceed
 
 ## Skipping steps on simple tasks
 
-A typo fix shouldn't cost as much as a new feature. At intake the lead triages the request: it names the kind of change (`docs`, `typo`, `config`, `test`, `bugfix`, `feature`, `refactor`, `upgrade`), estimates how many files it touches, and flags any risk areas (`api`, `schema`, `security`, `concurrency`, `deps`, `external`). `loops run triage` then picks a tier deterministically:
+A typo fix shouldn't cost as much as a new feature. At intake the lead triages the request: it names the kind of change (`docs`, `typo`, `config`, `test`, `bugfix`, `feature`, `refactor`, `upgrade`), estimates how many files it touches, and flags any risk areas (`api`, `schema`, `security`, `concurrency`, `deps`, `external`, `layer`). `loops run triage` then picks a tier deterministically:
 
 - **trivial** (docs, typo, config or tests in at most 2 files, no risk area): only `loops gate` runs.
 - **small** (up to 5 files, one language, no `api`, `schema` or `concurrency`): code research, the planner and one verifier run, plus the manual product proof when behaviour changes.
-- **standard**: everything.
+- **standard**: everything, except the practices-researcher when its project-rules section is cached (below).
 
-Each risk area brings back the checks that guard it (`security` keeps the security pass, `deps` keeps web research and wave 0). After implement the lead rechecks against the real diff, and a bigger change turns the skipped checks back on. `loops gate` is never skipped. Turn it off for one run with `--full`, or for the project with `"triage": "off"` in `.loops/config.json`. The full table is in [WORKFLOW §2.8](../specs/WORKFLOW.md).
+Each risk area brings back the checks that guard it (`security` keeps the security pass, `deps` keeps web research and wave 0, `external` keeps web research for anything defined outside the repo, `layer` keeps the practices-researcher). The practices-researcher's list of project rules that override loops is cached per project: a run whose rule files are unchanged reuses it instead of spawning the agent. Pass `--clarify` to have the lead clarify the ticket again with the research briefs and ask you what they leave open before planning. After implement the lead rechecks against the real diff, and a bigger change turns the skipped checks back on. `loops gate` is never skipped. Turn it off for one run with `--full`, or for the project with `"triage": "off"` in `.loops/config.json`. The full table is in [WORKFLOW §2.8](../specs/WORKFLOW.md).
 
 ## Checkpoints and decisions
 

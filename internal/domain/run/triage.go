@@ -56,7 +56,7 @@ type Tier string
 const (
 	TierTrivial  Tier = "trivial"  // no behaviour change: the gate is the only check
 	TierSmall    Tier = "small"    // a contained change: planner, code research and one verifier
-	TierStandard Tier = "standard" // the full workflow, nothing skipped
+	TierStandard Tier = "standard" // the full workflow; only the practices-researcher waits for its touches or a rules-cache miss
 )
 
 // TaskKind is what the request asks for.

@@ -27,19 +27,11 @@ func TestTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := Tree{Root: root}
-	got, err := tr.Find([]string{"AGENTS.md", "CLAUDE.md"})
-	slices.Sort(got)
-	if err != nil || !slices.Equal(got, []string{"AGENTS.md", "pkg/a/AGENTS.md", "pkg/a/CLAUDE.md"}) {
-		t.Errorf("Find = %v, %v", got, err)
-	}
 	if g, err := tr.Glob("CONTRIBUTING*"); err != nil || !slices.Equal(g, []string{"CONTRIBUTING.md"}) {
 		t.Errorf("Glob = %v, %v (directories are not files)", g, err)
 	}
 	if b, err := tr.ReadFile("pkg/a/AGENTS.md"); err != nil || string(b) != "x" {
 		t.Errorf("ReadFile = %q, %v", b, err)
-	}
-	if _, err := (Tree{Root: filepath.Join(root, "missing")}).Find([]string{"AGENTS.md"}); err == nil {
-		t.Errorf("a missing root found nothing without an error")
 	}
 }
 
