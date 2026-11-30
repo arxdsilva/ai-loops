@@ -46,6 +46,10 @@ type Config struct {
 	// Triage "off" makes every run full: the skipper skips nothing
 	// (WORKFLOW §2.8). "" or "auto" = triage each run.
 	Triage string `json:"triage,omitempty"`
+	// Short is when short mode (WORKFLOW §2.8) applies to a small task:
+	// "ask" ("" too) has the lead offer it, "always" applies it without
+	// asking, "never" neither offers nor applies it unless --short asks.
+	Short string `json:"short,omitempty"`
 	// UpdateCheck false turns off the new-release check; nil = on.
 	UpdateCheck *bool `json:"update_check,omitempty"`
 }

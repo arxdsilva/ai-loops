@@ -175,3 +175,63 @@ func TestRunPhaseNeedsTriage(t *testing.T) {
 		t.Fatalf("triage off: %d %q", code, off.err)
 	}
 }
+
+func TestRunTriageShort(t *testing.T) {
+	e := rcSetup(t, "")
+	e.do("run", "start", "--title", "x")
+
+	// A small task is offered short mode; a trivial or standard one is not.
+	if e.do("run", "triage", "--kind", "bugfix", "--files", "3") != 0 || !strings.Contains(e.out.String(), "short: offer: ask the user once") {
+		t.Fatalf("small: %q %q", e.out, e.err)
+	}
+	for _, args := range [][]string{{"--kind", "typo", "--files", "1"}, {"--kind", "feature", "--files", "9"}} {
+		if e.do(append([]string{"run", "triage"}, args...)...); strings.Contains(e.out.String(), "short:") {
+			t.Errorf("%v offers short:\n%s", args, e.out)
+		}
+	}
+
+	// On yes the lead triages again with --short: every step is skipped.
+	if e.do("run", "triage", "--kind", "bugfix", "--files", "3", "--short") != 0 {
+		t.Fatalf("short: %q", e.err)
+	}
+	for _, want := range []string{"triage: small, short (", "short: on: every step skipped", "run: none; loops gate always"} {
+		if !strings.Contains(e.out.String(), want) {
+			t.Errorf("output misses %q:\n%s", want, e.out)
+		}
+	}
+	if tr := e.lastTriage(t); !tr.Short || len(tr.Skip) != len(run.Steps) {
+		t.Errorf("recorded %+v", tr)
+	}
+
+	// The recheck keeps short mode until the diff outgrows a small task.
+	e.do("run", "phase", "implement")
+	if e.do("run", "triage", "--recheck", "--files", "3") != 0 || !e.lastTriage(t).Short || !strings.Contains(e.out.String(), "short: still short") {
+		t.Errorf("same-size recheck: %q", e.out)
+	}
+	if e.do("run", "triage", "--recheck", "--files", "9") != 0 || e.lastTriage(t).Short || !strings.Contains(e.out.String(), "short: not for this run: a standard task") {
+		t.Errorf("grown recheck: %q", e.out)
+	}
+	if e.do("run", "step", "qa-verify"); strings.TrimSpace(e.out.String()) != "run" {
+		t.Errorf("qa-verify after the grown recheck = %q, want run", e.out)
+	}
+}
+
+func TestRunTriageShortConfig(t *testing.T) {
+	e := rcSetup(t, "")
+	e.do("run", "start", "--title", "x")
+
+	e.app.Short = "never"
+	if e.do("run", "triage", "--kind", "bugfix", "--files", "3"); strings.Contains(e.out.String(), "short:") {
+		t.Errorf("never still offers:\n%s", e.out)
+	}
+	e.app.Short = "always"
+	if e.do("run", "triage", "--kind", "bugfix", "--files", "3"); !e.lastTriage(t).Short {
+		t.Errorf("always did not apply short:\n%s", e.out)
+	}
+	if e.do("run", "triage", "--kind", "bugfix", "--files", "2", "--touches", "security"); e.lastTriage(t).Short || !strings.Contains(e.out.String(), "short: not for this run: it touches security; continuing as small") {
+		t.Errorf("security under always:\n%s", e.out)
+	}
+	if e.do("run", "triage", "--full"); strings.Contains(e.out.String(), "short:") || e.lastTriage(t).Short {
+		t.Errorf("full mentions short:\n%s", e.out)
+	}
+}

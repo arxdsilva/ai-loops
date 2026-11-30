@@ -201,6 +201,84 @@ func TestRecheck(t *testing.T) {
 	})
 }
 
+func TestShortMode(t *testing.T) {
+	small := Signals{Kind: TaskBugfix, Files: 3}
+	short := small
+	short.Short = true
+	t.Run("a small task skips every step", func(t *testing.T) {
+		got := Decide(short)
+		if !got.Short || got.Tier != TierSmall || !slices.Equal(got.Skip, Steps[:]) {
+			t.Errorf("got %+v, want small, short, every step skipped", got)
+		}
+	})
+	t.Run("an unclear ticket keeps clarify", func(t *testing.T) {
+		sig := short
+		sig.Unclear = true
+		if got := Decide(sig); !got.Short || slices.Contains(got.Skip, StepClarify) {
+			t.Errorf("got %+v, want short with clarify kept", got)
+		}
+	})
+	blocked := map[string]Signals{
+		"standard":         {Kind: TaskFeature, Files: 9, Short: true},
+		"security":         {Kind: TaskBugfix, Files: 2, Touches: []Touch{TouchSecurity}, Short: true},
+		"deps":             {Kind: TaskUpgrade, Files: 2, Short: true},
+		"clarify-research": {Kind: TaskBugfix, Files: 2, ClarifyResearch: true, Short: true},
+	}
+	for name, sig := range blocked {
+		t.Run(name+" is not short", func(t *testing.T) {
+			got := Decide(sig)
+			plain := sig
+			plain.Short = false
+			if got.Short || !slices.Equal(got.Skip, Decide(plain).Skip) || ShortBlock(got.Tier, sig) == "" {
+				t.Errorf("got %+v, want the plain decision and a reason", got)
+			}
+		})
+	}
+	t.Run("offered only on a small task that could run short", func(t *testing.T) {
+		cases := []struct {
+			tr   Triage
+			want bool
+		}{
+			{Decide(small), true},
+			{Decide(short), false},
+			{Decide(Signals{Kind: TaskTypo, Files: 1}), false},
+			{Decide(blocked["standard"]), false},
+			{Decide(Signals{Kind: TaskBugfix, Files: 2, Touches: []Touch{TouchSecurity}}), false},
+			{Full(small), false},
+			{Recheck(Decide(small), small, PhaseImplement), false},
+		}
+		for i, c := range cases {
+			if got := ShortOffer(c.tr); got != c.want {
+				t.Errorf("case %d (%s): ShortOffer = %v, want %v", i, c.tr.Label(), got, c.want)
+			}
+		}
+	})
+	t.Run("a recheck that grows the task brings later steps back", func(t *testing.T) {
+		grown := short
+		grown.Files = 8
+		got := Recheck(Decide(short), grown, PhaseImplement)
+		if got.Short || got.Tier != TierStandard {
+			t.Fatalf("got %+v, want standard and not short", got)
+		}
+		for _, st := range []Step{StepQAVerify, StepProductProof, StepReflect} {
+			if slices.Contains(got.Skip, st) {
+				t.Errorf("%s still skipped", st)
+			}
+		}
+		if !slices.Contains(got.Skip, StepPlanner) {
+			t.Error("planner came back after its phase passed")
+		}
+	})
+	t.Run("a recheck of the same size stays short", func(t *testing.T) {
+		if got := Recheck(Decide(short), short, PhaseImplement); !got.Short || !slices.Equal(got.Skip, Steps[:]) {
+			t.Errorf("got %+v, want still short", got)
+		}
+	})
+	if got := Decide(short).Label(); got != "small, short" {
+		t.Errorf("Label = %q, want small, short", got)
+	}
+}
+
 func TestAdjust(t *testing.T) {
 	base := Decide(Signals{Kind: TaskBugfix, Files: 2})
 	got := Adjust(base, []Step{StepQuality}, []Step{StepMemory, StepMemory})
@@ -304,6 +382,9 @@ func TestNextFollowsTriage(t *testing.T) {
 		{"small product keeps the proof", state(tri(small), phase(PhaseProduct)), "have the product-reviewer prove every AC"},
 		{"trivial reflect", state(tri(trivial), phase(PhaseReflect)), "trivial run: no reflection.md"},
 		{"small reflect", state(tri(small), phase(PhaseReflect)), "write a short reflection.md yourself"},
+		{"short intake skips research", state(tri(Signals{Kind: TaskBugfix, Files: 3, Short: true}), phase(PhaseIntake)), "write a short charter.md (the goal and the ACs only), record the checkpoints (loops run ask), run loops lang detect --write, then enter plan"},
+		{"short product", state(tri(Signals{Kind: TaskBugfix, Files: 3, Short: true}), phase(PhaseProduct)), "open the PR yourself"},
+		{"short reflect", state(tri(Signals{Kind: TaskBugfix, Files: 3, Short: true}), phase(PhaseReflect)), "short run: no reflection.md"},
 		{"trivial intake has a short charter", state(tri(trivial), phase(PhaseIntake)), "a short charter.md (the goal and the ACs only)"},
 		{"loop-back brings the reflector back", state(tri(trivial), Event{Kind: KindLoopBack, From: "gate", To: "lead"}, phase(PhaseReflect)), "when reflection.md is written"},
 	}
@@ -324,6 +405,11 @@ func TestBriefShowsTriage(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("Brief misses %q:\n%s", want, got)
 		}
+	}
+	sh := Decide(Signals{Kind: TaskBugfix, Files: 2, Short: true})
+	note, _ = json.Marshal(sh)
+	if got := Brief(state(Event{Kind: KindTriage, Name: string(sh.Tier), Note: string(note)}), ""); !strings.Contains(got, "Triage: small, short (kind=bugfix files=2 langs=1 touches=none short)") {
+		t.Errorf("Brief misses the short label:\n%s", got)
 	}
 	if strings.Contains(Brief(state(), ""), "Triage:") {
 		t.Error("an untriaged brief shows a triage line")

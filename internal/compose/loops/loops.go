@@ -183,6 +183,7 @@ func Main(ctx context.Context, args []string, in io.Reader, out, errw io.Writer)
 		Limits:      cfg.Limits,
 		Checkpoints: cfg.Checkpoints(),
 		TriageOff:   cfg.Triage == "off",
+		Short:       cfg.Short,
 		Getenv:      os.Getenv,
 		RequireInit: true,
 		Source:      ailoops.Source,

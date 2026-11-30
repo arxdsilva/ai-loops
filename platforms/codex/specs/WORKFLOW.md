@@ -62,6 +62,7 @@ Flags on `/loops:work`:
 - `--no-pr`: write `pr.md` but do not push.
 - `--models=cheap`: run every role one tier lower, except planner and plan-reviewer.
 - `--full`: skip nothing (`loops run triage --full`, §2.8).
+- `--short`: run a small task in short mode without asking (`loops run triage --short`, §2.8). The user's own words ("keep it short", "quick run") mean the same.
 - `--clarify`: clarify the ticket again with the research briefs, and ask the user what they leave open (`loops run triage --clarify-research`, §2.1). The user's own words ("use the research to clarify the ticket") mean the same.
 
 ### 2.1 Research
@@ -303,6 +304,7 @@ A one-line typo fix and a new payment flow should not cost the same. The lead tr
 | `--touches` | risk areas: `api` (public interface, contract, CLI or wire format), `schema` (persisted data, migrations), `security` (auth, crypto, secrets, untrusted input), `concurrency`, `deps`, `external` (facts defined outside the repo to look up: an outside API, library, standard, or a reference design or product the ticket matches), `layer` (a new package, module or layer) |
 | `--unclear` | the ticket has open points |
 | `--clarify-research` | the user asked to clarify the ticket with the research briefs (§2.1) |
+| `--short` | the user chose short mode (below) |
 
 When unsure, the lead picks the larger estimate and names the touch: triage errs toward running a step.
 
@@ -317,6 +319,14 @@ When unsure, the lead picks the larger estimate and names the touch: triage errs
 Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `security` or `deps` keeps `research-practices` and `qa-security`; `layer` keeps `research-practices`; `deps` keeps `architect` (wave 0 owns manifests and lockfiles); `--unclear` keeps `clarify`; `--clarify-research` keeps `clarify` and `research-code`.
 
 **The rules cache.** In the `small` and `standard` tiers, `research-practices` also runs when the rules cache misses, and only then without one of its touches. The cache key hashes the project-wide rule files the practices-researcher scans first (the root `AGENTS.md` and `CLAUDE.md`, `.cursorrules`, `.cursor/rules/`, `CONTRIBUTING*`, `.loops/config.json`, each detected pack's `config_files`) and the loops rules they are compared with (`specs/ARCHITECTURE.md`, `SOLID.md`, `TESTING.md`, `REPO_PRACTICES.md`, `ENGINEERING.md` and each detected pack's `RULES.md`), not the loops version, so a release that leaves those rules alone keeps the cache. Package `AGENTS.md` files are not keyed and their conflicts are not cached: the researcher lists them in a separate section, and in a cached run the planner and each lane read the nearest one (ROLES.md "Project rules first"). `loops run triage` looks the key up (signal `rules_cached`) and prints a `rules:` line; on a hit with the step skipped it writes `research/practices.md` from the cache (the cached `## Project rules that supersede loops` section, marked as cached). Leaving research (`loops run phase` from `research` to a later phase) saves the section of a brief the researcher wrote, once per key. Entries live in the main checkout's `.loops/cache/rules/`, shared by its worktrees. A `trivial` run never runs the researcher for the cache.
+
+**Short mode.** A `small` task can run short: every step is skipped (except `clarify` when `--unclear`), so the run is the lead plus the floor. The lead writes a short charter (the goal and the ACs) and a short `plan.v1.md`, makes edits under ~30 lines itself (§1) or spawns one implementer lane, lets `loops gate` be the only check, records AC verdicts that cite tests or the gate, opens the PR itself, and writes no `reflection.md` (its end summary carries it). It is never forced on the user:
+- When `loops run triage` decides `small` and short mode could apply, it prints `short: offer: …`. The lead asks the user once (*ask the user*, one question with the steps it would also skip), and on yes runs the same triage again with `--short`. A no keeps the run `small`; nothing is recorded.
+- `--short` on `/loops:work`, or the user's own words, is the yes up front: the lead passes `--short` without asking.
+- `"short"` in `.loops/config.json`: `"ask"` (the default) as above, `"always"` applies short mode without asking, `"never"` never offers it (an explicit `--short` still applies).
+- It never applies to a `standard` task, to a task that touches `security` or `deps`, or under `--clarify-research` (the user asked for research) or `--full`. Asked for anyway, triage prints `short: not for this run: <reason>` and keeps the tier's steps. A `trivial` task already skips every step, so it is not offered.
+- The recheck keeps short mode only while the real diff is still a short task; when it outgrows one, the skipped steps of later phases come back as usual and triage prints why.
+- A backlog lane cannot ask (BACKLOG §3): it never offers short mode and runs short only under `"always"`.
 
 **Steps and what replaces them when skipped.**
 
@@ -341,7 +351,7 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 
 **Overrides.** `--keep <steps>` runs a step the tier skips; `--skip <steps>` skips one it runs. Either needs `--reason`, and is recorded as a `triage` decision. A recheck does not keep earlier `--skip` overrides: pass them again.
 
-**Off.** `--full` on `/loops:work` (`loops run triage --full`) or `"triage": "off"` in `.loops/config.json` makes the run skip nothing. A run with no triage event (triage off, or one already past intake when triage became required) skips nothing either.
+**Off.** `--full` on `/loops:work` (`loops run triage --full`) or `"triage": "off"` in `.loops/config.json` makes the run skip nothing, short mode included. A run with no triage event (triage off, or one already past intake when triage became required) skips nothing either.
 
 **Records.** Each `loops run triage` writes a `triage` event (the last one wins). `loops run step <step>` prints `run` or `skip`; the brief (§2.7), `loops run brief --json` and the report show the tier, the signals and the skipped steps. The lead tells the user in one line: `triage: small; skipping research-web, plan-review, …`.
 
@@ -427,7 +437,7 @@ The CLI commands that write these events:
 - `loops run checkpoint <phase>`: prints `ask` when the lead stops for the user at that phase, else `auto`. Writes nothing.
 - `loops run decide --topic T --note text [--by lead|user] [--ref f] [--phase P]`: records a decision.
 - `loops run brief [--json]`: prints the lead's re-anchor: the run, the charter, the phase path, checkpoints, the triage, running agents, open failures, the gate, the latest decisions and the next step. Writes nothing.
-- `loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--clarify-research] [--keep s,…] [--skip s,…] [--reason r]`, `loops run triage --recheck --files N [--touches …]`, `loops run triage --full`: records the tier and the skipped steps (§2.8) and prints them, with a `rules:` line from the rules cache. Exit 2 on a bad flag, an unknown kind, touch or step (`gate` is never a step), or `--keep`/`--skip` without `--reason`.
+- `loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--clarify-research] [--short] [--keep s,…] [--skip s,…] [--reason r]`, `loops run triage --recheck --files N [--touches …] [--short]`, `loops run triage --full`: records the tier and the skipped steps (§2.8) and prints them, with a `rules:` line from the rules cache and a `short:` line (`on`, `still short` after a recheck, `not for this run: <reason>`, or `offer` on a small task unless config `"short"` is `"never"`). Exit 2 on a bad flag, an unknown kind, touch or step (`gate` is never a step), or `--keep`/`--skip` without `--reason`.
 - `loops run step <step>`: prints `skip` when the run skips that step, else `run`. Writes nothing.
 - `loops run event --kind K [--name --target --from --to --status --ok --round --wave --role --agent --model --ref --note --phase --ms]`
 - `loops run loopback --from R --to A --round N [--note] [--phase]`

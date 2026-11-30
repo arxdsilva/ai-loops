@@ -214,6 +214,8 @@ A typo fix shouldn't cost as much as a new feature. At intake the lead triages t
 - **small** (up to 5 files, one language, no `api`, `schema` or `concurrency`): code research, the planner and one verifier run, plus the manual product proof when behaviour changes.
 - **standard**: everything, except the practices-researcher when its project-rules section is cached (below).
 
+On a **small** task the lead offers **short mode** once: it skips every step, so the lead writes a short plan, makes the change (or spawns one implementer), runs `loops gate` and opens the PR, with no researchers, planner, verifier, manual proof or reflector. Say yes, pass `--short` to skip the question, or set `"short": "always"` (or `"never"`) in `.loops/config.json`. It is not offered for tasks that touch `security` or `deps`, and if the real diff turns out bigger, the recheck brings the later checks back.
+
 Each risk area brings back the checks that guard it (`security` keeps the security pass, `deps` keeps web research and wave 0, `external` keeps web research for anything defined outside the repo, `layer` keeps the practices-researcher). The practices-researcher's list of project rules that override loops is cached per project: a run whose rule files are unchanged reuses it instead of spawning the agent. Pass `--clarify` to have the lead clarify the ticket again with the research briefs and ask you what they leave open before planning. After implement the lead rechecks against the real diff, and a bigger change turns the skipped checks back on. `loops gate` is never skipped. Turn it off for one run with `--full`, or for the project with `"triage": "off"` in `.loops/config.json`. The full table is in [WORKFLOW §2.8](../specs/WORKFLOW.md).
 
 ## Checkpoints and decisions

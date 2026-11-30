@@ -393,6 +393,7 @@ func Prompt(set backlog.Settings, n int) string {
 This is an unattended backlog lane (specs/BACKLOG.md §4). Nobody will answer: never ask the user, never wait for one.
 - Skip step 0 (the update): the supervisor owns it.
 - At step 6 record loops run ask none, whatever the config says. Every checkpoint is auto; decide every open point and record it.
+- When loops run triage prints a "short: offer" line, do not ask and do not pass --short: keep the tier it chose (short mode runs only under config "short": "always").
 - If the ticket cannot be worked without a human (missing information, a product decision, a contradiction, an unauthenticated connector), record loops run decide --topic needs-human --note "<what is missing>", then end with loops run end --outcome abandoned.
 - Record every finding outside the charter the moment you find it: loops run event --kind note --name finding --note "<one-line title>" (details in a run-dir file passed as --ref), and list it under pr.md Open follow-ups. Never create or comment on issues yourself.
 - Put the line "Backlog lane: yes" in every spawn prompt, the reflector's included: it records harness issues as findings instead of filing them.

@@ -80,6 +80,9 @@ type App struct {
 	// TriageOff is .loops/config.json "triage": "off": every run is full
 	// and `loops run triage` skips nothing (WORKFLOW §2.8).
 	TriageOff bool
+	// Short is .loops/config.json "short": "ask" (or ""), "always" or
+	// "never" (WORKFLOW §2.8 short mode).
+	Short string
 
 	Root       string          // project root
 	PluginRoot string          // plugin root ("" when unknown)

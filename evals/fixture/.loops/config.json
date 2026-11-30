@@ -1,5 +1,6 @@
 {
   "languages": [{ "id": "go", "root": "." }],
   "gate": { "base": "eval-base" },
-  "update_check": false
+  "update_check": false,
+  "short": "never"
 }

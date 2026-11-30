@@ -150,8 +150,8 @@ func Next(s State) string {
 		if reflectFirst(s) && !visited(s, PhaseProduct) {
 			return "when reflection.md and the memory pages are written: enter product (the PR commit carries the pages)" + gateSuffix(s, PhaseReflect)
 		}
-		if Skips(s, StepReflect) && s.Triage.Tier == TierTrivial {
-			return "trivial run: no reflection.md; put the outcome, decisions and overrides in your summary (post overrides.md if an override was recorded), then loops run end --outcome done" + gateSuffix(s, PhaseReflect)
+		if Skips(s, StepReflect) && minimal(s.Triage) {
+			return runLabel(s.Triage) + " run: no reflection.md; put the outcome, decisions and overrides in your summary (post overrides.md if an override was recorded), then loops run end --outcome done" + gateSuffix(s, PhaseReflect)
 		}
 		if Skips(s, StepReflect) {
 			return "triage skipped the reflector: write a short reflection.md yourself (outcome, triage, decisions, overrides), then loops run end --outcome done" + gateSuffix(s, PhaseReflect)
@@ -163,7 +163,7 @@ func Next(s State) string {
 
 func nextIntake(s State) string {
 	charter := "write charter.md"
-	if s.Triage.Tier == TierTrivial {
+	if minimal(s.Triage) {
 		charter = "write a short charter.md (the goal and the ACs only)"
 	}
 	switch {
@@ -370,7 +370,7 @@ func Brief(s State, dir string) string {
 		fmt.Fprintf(&b, "Checkpoints: %s. Ask the user there; decide everything else yourself.\n", FormatAsk(s.Ask))
 	}
 	if t := s.Triage; t.Tier != "" {
-		fmt.Fprintf(&b, "Triage: %s (%s); skipped: %s; loops gate always runs.\n", t.Tier, t.Signals, JoinSteps(Skipped(s)))
+		fmt.Fprintf(&b, "Triage: %s (%s); skipped: %s; loops gate always runs.\n", t.Label(), t.Signals, JoinSteps(Skipped(s)))
 	}
 	if r := Running(s); len(r) > 0 {
 		names := make([]string, len(r))
@@ -459,4 +459,12 @@ func verdictCounts(vs []VerdictInfo) (verified, failed int) {
 		}
 	}
 	return verified, failed
+}
+
+// runLabel names a minimal run (a trivial or a short one) in the next step.
+func runLabel(t Triage) string {
+	if t.Short {
+		return "short"
+	}
+	return "trivial"
 }

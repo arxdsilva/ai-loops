@@ -157,6 +157,10 @@ type Signals struct {
 	// section for the project's current rule files (WORKFLOW §2.8): the
 	// practices-researcher is then needed only for its touches.
 	RulesCached bool `json:"rules_cached,omitempty"`
+	// Short is the user's choice of short mode (WORKFLOW §2.8): a small
+	// task skips every step and keeps only the floor. It applies only when
+	// ShortBlock allows it.
+	Short bool `json:"short,omitempty"`
 }
 
 func (s Signals) has(t Touch) bool {
@@ -184,6 +188,9 @@ func (s Signals) String() string {
 	if s.RulesCached {
 		out += " rules-cached"
 	}
+	if s.Short {
+		out += " short"
+	}
 	return out
 }
 
@@ -194,13 +201,74 @@ type Triage struct {
 	Signals Signals `json:"signals"`
 	Full    bool    `json:"full,omitempty"`    // --full or config "triage": "off": nothing is skipped
 	Recheck bool    `json:"recheck,omitempty"` // checked against the real diff after implement
+	Short   bool    `json:"short,omitempty"`   // short mode applies: every step is skipped but clarify on an unclear ticket
 }
 
 // Decide maps the signals to a tier and its skipped steps. It is total:
 // an unknown kind is treated as the full workflow.
 func Decide(sig Signals) Triage {
 	t := tierOf(sig)
+	if sig.Short && ShortBlock(t, sig) == "" {
+		return Triage{Tier: t, Skip: shortSkips(sig), Signals: sig, Short: true}
+	}
 	return Triage{Tier: t, Skip: skipsFor(t, sig), Signals: sig}
+}
+
+// ShortBlock is why short mode cannot apply to a task of tier t, or "" when
+// it can: only a trivial or small task with no security or dependency risk,
+// and not when the user asked for research-backed clarification.
+func ShortBlock(t Tier, sig Signals) string {
+	switch {
+	case t == TierStandard:
+		return "a standard task (api, schema or concurrency touched, more than 5 files, 2+ languages or an unknown kind)"
+	case sig.has(TouchSecurity):
+		return "it touches security"
+	case sig.has(TouchDeps):
+		return "it changes dependencies"
+	case sig.ClarifyResearch:
+		return "the user asked to clarify the ticket with research"
+	}
+	return ""
+}
+
+// ShortOffer reports whether the lead should offer short mode for t: a small
+// task that could run short but does not yet. A trivial task already skips
+// every step, so it is never offered.
+func ShortOffer(t Triage) bool {
+	return t.Tier == TierSmall && !t.Short && !t.Full && !t.Recheck && ShortBlock(t.Tier, t.Signals) == ""
+}
+
+// shortSkips is every step but clarify on an unclear ticket.
+func shortSkips(sig Signals) []Step {
+	var out []Step
+	for _, st := range Steps {
+		if st != StepClarify || !sig.Unclear {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+// Label is the tier with its modes, e.g. "small, short" or
+// "standard, full, rechecked".
+func (t Triage) Label() string {
+	out := string(t.Tier)
+	if t.Short {
+		out += ", short"
+	}
+	if t.Full {
+		out += ", full"
+	}
+	if t.Recheck {
+		out += ", rechecked"
+	}
+	return out
+}
+
+// minimal reports whether the run keeps only the floor: a trivial or a
+// short run (a short charter, and no reflection.md).
+func minimal(t Triage) bool {
+	return t.Tier == TierTrivial || t.Short
 }
 
 // Full is the triage of a run that skips nothing.
@@ -277,7 +345,7 @@ func Recheck(prev Triage, sig Signals, cur Phase) Triage {
 		return out
 	}
 	fresh := Decide(sig)
-	out := Triage{Tier: prev.Tier, Signals: sig, Recheck: true}
+	out := Triage{Tier: prev.Tier, Signals: sig, Recheck: true, Short: fresh.Short}
 	if fresh.Tier.rank() > prev.Tier.rank() {
 		out.Tier = fresh.Tier
 	}
