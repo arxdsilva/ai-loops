@@ -20,9 +20,9 @@ const (
 	StepClarify           Step = "clarify"            // intake: loops:clarify; skipped = narrowest reading, charter assumptions
 	StepMemory            Step = "memory"             // intake: the memory briefing and query
 	StepResearchWeb       Step = "research-web"       // research: web-researcher
-	StepResearchPractices Step = "research-practices" // research: practices-researcher
+	StepResearchPractices Step = "research-practices" // research: practices-researcher; skipped = the rules cache (when it has the project's rules) or nothing
 	StepResearchCode      Step = "research-code"      // research: code-researcher; skipped = the lead runs loops lang detect --write
-	StepResearchHardware  Step = "research-hardware"  // research: hardware-researcher; skipped = plan check probes the machine
+	StepResearchHardware  Step = "research-hardware"  // research: the lead runs loops hw --write (no agent); skipped = plan check probes the machine
 	StepPlanner           Step = "planner"            // plan: skipped = the lead writes a short plan.v1.md itself
 	StepPlanReview        Step = "plan-review"        // plan: plan-reviewer
 	StepArchitect         Step = "architect"          // implement: wave 0 (architect and <id>-engineer toolchain lanes)
@@ -45,9 +45,10 @@ var Steps = [...]Step{
 	StepReflect,
 }
 
-// researchSteps are the four researchers; when all are skipped the run
-// goes from intake straight to plan.
-var researchSteps = [...]Step{StepResearchWeb, StepResearchPractices, StepResearchCode, StepResearchHardware}
+// researchAgents are the research steps that spawn an agent; when all are
+// skipped the run goes from intake straight to plan (research-hardware is a
+// command the lead runs, not an agent).
+var researchAgents = [...]Step{StepResearchWeb, StepResearchPractices, StepResearchCode}
 
 // Tier is how much of the workflow a run needs.
 type Tier string
@@ -85,11 +86,12 @@ const (
 	TouchSecurity    Touch = "security"    // auth, crypto, secrets, untrusted input
 	TouchConcurrency Touch = "concurrency" // goroutines, locks, ordering, retries
 	TouchDeps        Touch = "deps"        // adds, removes or bumps a dependency
-	TouchExternal    Touch = "external"    // an outside API or library whose behaviour needs looking up
+	TouchExternal    Touch = "external"    // facts defined outside the repo: an outside API, library, standard or reference design to look up
+	TouchLayer       Touch = "layer"       // a new package, module or layer
 )
 
 // Touches lists the risk areas `loops run triage --touches` accepts.
-var Touches = [...]Touch{TouchAPI, TouchSchema, TouchSecurity, TouchConcurrency, TouchDeps, TouchExternal}
+var Touches = [...]Touch{TouchAPI, TouchSchema, TouchSecurity, TouchConcurrency, TouchDeps, TouchExternal, TouchLayer}
 
 // Size limits per tier, in files the change touches.
 const (
@@ -147,6 +149,14 @@ type Signals struct {
 	Langs   int      `json:"langs,omitempty"` // language packs the change touches; 0 counts as 1
 	Touches []Touch  `json:"touches,omitempty"`
 	Unclear bool     `json:"unclear,omitempty"` // the ticket has open points: keep clarify
+	// ClarifyResearch is the user's opt-in to a second clarify session
+	// that uses the research briefs (WORKFLOW §2.1): it keeps clarify and
+	// the code-researcher in any tier.
+	ClarifyResearch bool `json:"clarify_research,omitempty"`
+	// RulesCached is true when the rules cache holds the project-rules
+	// section for the project's current rule files (WORKFLOW §2.8): the
+	// practices-researcher is then needed only for its touches.
+	RulesCached bool `json:"rules_cached,omitempty"`
 }
 
 func (s Signals) has(t Touch) bool {
@@ -167,6 +177,12 @@ func (s Signals) String() string {
 	out := fmt.Sprintf("kind=%s files=%d langs=%d touches=%s", s.Kind, s.Files, max(s.Langs, 1), ts)
 	if s.Unclear {
 		out += " unclear"
+	}
+	if s.ClarifyResearch {
+		out += " clarify-research"
+	}
+	if s.RulesCached {
+		out += " rules-cached"
 	}
 	return out
 }
@@ -205,12 +221,16 @@ func tierOf(sig Signals) Tier {
 	return TierSmall
 }
 
-// skipsFor is every step minus the ones the tier and the touches keep.
+// skipsFor is every step minus the ones the tier and the touches keep. The
+// standard tier keeps every step but the practices-researcher, which runs
+// only for its touches or when the rules cache misses.
 func skipsFor(t Tier, sig Signals) []Step {
-	if t == TierStandard {
-		return nil
-	}
 	keep := map[Step]bool{}
+	if t == TierStandard {
+		for _, st := range Steps {
+			keep[st] = st != StepResearchPractices
+		}
+	}
 	if t == TierSmall {
 		keep[StepMemory] = true
 		keep[StepResearchCode] = true
@@ -218,13 +238,21 @@ func skipsFor(t Tier, sig Signals) []Step {
 		keep[StepQAVerify] = true
 		keep[StepProductProof] = sig.Kind.changesBehaviour()
 	}
-	keep[StepClarify] = sig.Unclear
+	if sig.Unclear || sig.ClarifyResearch {
+		keep[StepClarify] = true
+	}
+	if sig.ClarifyResearch {
+		keep[StepResearchCode] = true
+	}
 	if sig.has(TouchExternal) || sig.has(TouchDeps) {
 		keep[StepResearchWeb] = true
 	}
 	if sig.has(TouchSecurity) || sig.has(TouchDeps) {
 		keep[StepResearchPractices] = true
 		keep[StepSecurity] = true
+	}
+	if sig.has(TouchLayer) || (t != TierTrivial && !sig.RulesCached) {
+		keep[StepResearchPractices] = true // a new layer, or rules the cache does not hold
 	}
 	if sig.has(TouchDeps) {
 		keep[StepArchitect] = true // wave 0 owns the manifests and lockfiles
@@ -306,9 +334,9 @@ func Skipped(s State) []Step {
 	return out
 }
 
-// researchSkipped reports whether triage skipped every researcher.
+// researchSkipped reports whether triage skipped every researcher agent.
 func researchSkipped(s State) bool {
-	for _, st := range researchSteps {
+	for _, st := range researchAgents {
 		if !Skips(s, st) {
 			return false
 		}
@@ -316,10 +344,10 @@ func researchSkipped(s State) bool {
 	return true
 }
 
-// researchRuns counts the researchers the run keeps.
+// researchRuns counts the researcher agents the run keeps.
 func researchRuns(s State) int {
 	n := 0
-	for _, st := range researchSteps {
+	for _, st := range researchAgents {
 		if !Skips(s, st) {
 			n++
 		}

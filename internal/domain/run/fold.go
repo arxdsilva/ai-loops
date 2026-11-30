@@ -299,7 +299,7 @@ func StopReason(s State) string {
 		return "loops: source files changed after the run's green full gate (" + listFiles(s.Unchecked) + "). The full gate runs once per run: re-check them with `loops gate --pkgs " + ScopeArg(s.Unchecked) + "` (every check, scoped; or each owner re-runs its scope), never the full gate again. Or `loops run end --outcome abandoned` to stop the run."
 	}
 	if beforeQATail(s) {
-		return "loops: source files changed and the run is not finished: follow `loops run next`. Agents check only their own packages (`loops gate --pkgs <owned>`); the full gate (`loops gate`) runs once per run, at the QA tail, not now. Or `loops run end --outcome abandoned` to stop the run."
+		return "loops: source files changed and the run is not finished: follow the next step in `loops run brief`. Agents check only their own packages (`loops gate --pkgs <owned>`); the full gate (`loops gate`) runs once per run, at the QA tail, not now. Or `loops run end --outcome abandoned` to stop the run."
 	}
 	if redUnchanged(s) {
 		return "loops: source files changed since the last green `loops gate`, and the full gate is red on this tree: running it again changes nothing. Send each failure to its owning lane (`loops run loopback --from gate --to <id>`), re-check the fixes with `loops gate --pkgs <their packages>`, then run the full gate once more; or `loops run end --outcome failed`."

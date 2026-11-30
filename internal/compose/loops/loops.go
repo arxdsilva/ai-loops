@@ -178,6 +178,7 @@ func Main(ctx context.Context, args []string, in io.Reader, out, errw io.Writer)
 		Langs:       langs,
 		Languages:   cfg.Languages,
 		HW:          hwprobe.New(),
+		Rules:       rulesCache(ctx, root, version),
 		Parallel:    cfg.Parallel,
 		Limits:      cfg.Limits,
 		Checkpoints: cfg.Checkpoints(),

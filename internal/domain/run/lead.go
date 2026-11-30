@@ -134,10 +134,7 @@ func Next(s State) string {
 	case "", PhaseIntake:
 		return nextIntake(s)
 	case PhaseResearch:
-		if n := researchRuns(s); n < len(researchSteps) {
-			return fmt.Sprintf("when the %d research output(s) triage kept exist, enter plan", n) + gateSuffix(s, PhaseResearch)
-		}
-		return "when the four research outputs exist, enter plan" + gateSuffix(s, PhaseResearch)
+		return nextResearch(s)
 	case PhasePlan:
 		return nextPlan(s)
 	case PhaseImplement:
@@ -172,10 +169,29 @@ func nextIntake(s State) string {
 	switch {
 	case s.Triage.Tier == "":
 		return "triage the request (loops run triage), write charter.md, record the checkpoints (loops run ask), then enter research"
+	case researchSkipped(s) && !Skips(s, StepResearchHardware):
+		return charter + ", record the checkpoints (loops run ask), run loops lang detect --write and loops hw --write, then enter plan: triage skipped the researchers"
 	case researchSkipped(s):
 		return charter + ", record the checkpoints (loops run ask), run loops lang detect --write, then enter plan: triage skipped research"
 	}
 	return charter + ", record the checkpoints (loops run ask), then enter research"
+}
+
+// nextResearch names the research outputs to wait for, the lead's own
+// loops hw --write, and the research-backed clarify when the user asked.
+func nextResearch(s State) string {
+	n := researchRuns(s)
+	out := "when the three researcher briefs exist"
+	if n < len(researchAgents) {
+		out = fmt.Sprintf("when the %d researcher brief(s) triage kept exist", n)
+	}
+	if !Skips(s, StepResearchHardware) {
+		out = "run loops hw --write yourself; " + out
+	}
+	if s.Triage.Signals.ClarifyResearch {
+		return out + ", clarify again with the briefs (loops:clarify, research session) and update the charter, then enter plan" + gateSuffix(s, PhaseResearch)
+	}
+	return out + ", enter plan" + gateSuffix(s, PhaseResearch)
 }
 
 // PhaseRefusal is why `loops run phase to` must not be recorded, or "". A run

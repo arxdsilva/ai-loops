@@ -194,7 +194,7 @@ Every pack was verified end to end with the real `loops` binary in the language'
 
 ## Parallelism & hardware
 
-Waves are sized to an effective cap: the smallest of `parallel.max_agents` in `.loops/config.json` (default **100**), what `loops hw` recommends for this machine (CPU, RAM, load; the hardware-researcher runs it in the research phase), and any opt-in limit. The same role can run as several agents when their file scopes are disjoint, and a wave over the cap is split into sub-waves. `loops plan check` rejects plans that break the cap or overlap. Tune it with `parallel`: `{"max_agents": 100, "agent_ram_gib": 1, "cpu_slots_per_core": 4, "max_test_runs": 0}`.
+Waves are sized to an effective cap: the smallest of `parallel.max_agents` in `.loops/config.json` (default **100**), what `loops hw` recommends for this machine (CPU, RAM, load; the lead runs it in the research phase), and any opt-in limit. The same role can run as several agents when their file scopes are disjoint, and a wave over the cap is split into sub-waves. `loops plan check` rejects plans that break the cap or overlap. Tune it with `parallel`: `{"max_agents": 100, "agent_ram_gib": 1, "cpu_slots_per_core": 4, "max_test_runs": 0}`.
 
 ## Optional limits
 
@@ -285,7 +285,7 @@ Each scenario gets a fresh git repo in your temp directory: the fixture is commi
 ```
 /loops:work #123
   0 intake    ticket → ticket.md (GitHub · GitLab · Jira · Linear · free text) → charter.md (scope) + checkpoints
-  1 research  web ∥ practices ∥ code ∥ hardware researchers   (ai-memory first; loops lang detect)
+  1 research  web ∥ practices ∥ code researchers; loops hw   (ai-memory first; loops lang detect)
   2 plan      planner (opus) ⇄ plan-reviewer (opus)   [+ your approval with --ask plan]
   3 implement architect + <lang>-engineer (contract, toolchain, wave 0) → role engineers in parallel waves
   4 qa        a qa-verifier per engineer checks every claim ⇄ sends failures back with a repro

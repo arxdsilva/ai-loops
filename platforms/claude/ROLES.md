@@ -9,7 +9,6 @@ The "Owns (default)" column is the default scope, written for the layer homes of
 | web-researcher | research | sonnet | no | `research/web.md` | WebSearch, WebFetch, memory query (WORKFLOW §7) | Edit the repo |
 | practices-researcher | research | sonnet | no | `research/practices.md` | Read plugin specs, skills and repo docs, the detected packs' `config_files`; memory query; official language docs | Edit the repo |
 | code-researcher | research | haiku | no | `research/code.md`, `research/language.json` | `loops lang detect --write`; grep, find, ranged Read, LSP; memory query | Edit the repo, judge correctness |
-| hardware-researcher | research | haiku | no | `research/hardware.{json,md}` | Run `loops hw --write`, then reply with the one-line recommendation | Anything else (3 turns max) |
 | planner | plan | opus | no | `plan.v<N>.md` | Read the briefs and repo; write the plan | Edit code |
 | plan-reviewer | plan | opus | no | `plan-review.r<N>.md` | Read; write the review | Edit the plan or code |
 | architect | implement (wave 0) | opus | yes | Interfaces and ports, typed commands and DTOs, stubs, the composition root (`cmd/**`, `internal/compose/**`), Makefile; manifests, lockfiles and CI when no `<id>-engineer` is in wave 0 | Add dependencies (Go: `go get`, `go mod tidy`); shared config | Implement behaviour beyond stubs |

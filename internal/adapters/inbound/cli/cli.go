@@ -67,6 +67,10 @@ type App struct {
 	Langs     LangPacks
 	Languages []langpack.Override
 
+	// Rules caches the practices brief's project-rules section per project
+	// (WORKFLOW §2.8; nil = off).
+	Rules RulesCache
+
 	HW       HWProbe    // hardware probe (loops hw)
 	Parallel hw.Knobs   // .loops/config.json "parallel"
 	Limits   run.Limits // .loops/config.json "limits" (opt-in; zero = none)

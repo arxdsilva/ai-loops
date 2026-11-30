@@ -19,6 +19,7 @@ type triageFlags struct {
 	kind, touches, keep, skip, reason string
 	files, langs                      int
 	unclear, full, recheck            bool
+	clarifyResearch                   bool
 }
 
 // triage implements `loops run triage`.
@@ -30,6 +31,7 @@ func (l leadCmd) triage(ctx context.Context, args []string) int {
 	fs.IntVar(&f.langs, "langs", 0, "language packs the change touches (default 1)")
 	fs.StringVar(&f.touches, "touches", "", fmt.Sprintf("risk areas, comma-separated: %v or none", run.Touches))
 	fs.BoolVar(&f.unclear, "unclear", false, "the ticket has open points: keep clarify")
+	fs.BoolVar(&f.clarifyResearch, "clarify-research", false, "the user asked to clarify the ticket with the research briefs: keep clarify and research-code, clarify again after research")
 	fs.BoolVar(&f.full, "full", false, "skip nothing (also config \"triage\": \"off\")")
 	fs.BoolVar(&f.recheck, "recheck", false, "after implement: re-triage with the real diff; only adds steps back")
 	fs.StringVar(&f.keep, "keep", "", "steps to run although the tier skips them")
@@ -40,13 +42,17 @@ func (l leadCmd) triage(ctx context.Context, args []string) int {
 		return 2
 	}
 	if len(pos) > 0 {
-		return l.a.usageErr("usage: loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--keep s,…] [--skip s,…] [--reason r] | --recheck --files N | --full")
+		return l.a.usageErr("usage: loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--clarify-research] [--keep s,…] [--skip s,…] [--reason r] | --recheck --files N | --full")
 	}
 	st, err := l.a.Tracker.State(ctx, "")
 	if err != nil {
 		return l.a.fail("run triage", err)
 	}
-	t, msg := l.decideTriage(st, f)
+	var rc rulesCheck
+	if !f.full && !f.recheck && !l.a.TriageOff {
+		rc = l.a.checkRules()
+	}
+	t, msg := l.decideTriage(st, f, rc.hit)
 	if msg != "" {
 		return l.a.usageErr("run triage: " + msg)
 	}
@@ -74,16 +80,19 @@ func (l leadCmd) triage(ctx context.Context, args []string) int {
 		}
 	}
 	printTriage(l.a, t)
+	st.Triage = t
+	l.applyRules(ctx, rc, st)
 	return 0
 }
 
 // decideTriage turns the flags into a triage, or returns a usage message.
-func (l leadCmd) decideTriage(st run.State, f triageFlags) (run.Triage, string) {
+// rulesCached is the rules cache's verdict for an intake triage.
+func (l leadCmd) decideTriage(st run.State, f triageFlags, rulesCached bool) (run.Triage, string) {
 	touches, err := run.ParseTouches(f.touches)
 	if err != nil {
 		return run.Triage{}, err.Error()
 	}
-	sig := run.Signals{Files: f.files, Langs: f.langs, Touches: touches, Unclear: f.unclear}
+	sig := run.Signals{Files: f.files, Langs: f.langs, Touches: touches, Unclear: f.unclear, ClarifyResearch: f.clarifyResearch, RulesCached: rulesCached}
 	if f.kind != "" {
 		if sig.Kind, err = run.ParseTaskKind(f.kind); err != nil {
 			return run.Triage{}, err.Error()
@@ -108,6 +117,8 @@ func (l leadCmd) decideTriage(st run.State, f triageFlags) (run.Triage, string) 
 		}
 		sig.Touches = mergeTouches(prev.Signals.Touches, sig.Touches)
 		sig.Unclear = sig.Unclear || prev.Signals.Unclear
+		sig.ClarifyResearch = sig.ClarifyResearch || prev.Signals.ClarifyResearch
+		sig.RulesCached = prev.Signals.RulesCached
 		return run.Recheck(prev, sig, st.Phase), ""
 	case sig.Kind == "":
 		return run.Triage{}, fmt.Sprintf("--kind is required (%v), or pass --full", run.TaskKinds)

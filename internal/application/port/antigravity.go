@@ -158,8 +158,6 @@ func antigravityAgents(p plugin.Plugin, o Options) ([]plugin.File, []string) {
 
 func antigravityAgentTools(a plugin.Agent) []string {
 	switch {
-	case a.Name == "hardware-researcher":
-		return []string{"run_command", "send_message"}
 	case a.Name == "web-researcher":
 		return []string{"view_file", "write_to_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message", "search_web"}
 	case a.ReadOnly:

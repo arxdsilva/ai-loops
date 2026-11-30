@@ -14,6 +14,7 @@ The goal: a developer should be able to pin down every detail of a ticket before
 - At intake, after the ticket is fetched and before the charter is written (WORKFLOW §2.0). The lead runs it; role agents do not.
 - Outside a run, when a developer asks to clarify a ticket or text. Then the output is the list only (step 7).
 - Standalone: `/loops:clarify <ticket ref or text>` with no run infers and prints the list. Add `--ask` to be asked the open points instead (step 4). Inside a run, the mode follows the intake checkpoint.
+- After research, when the user asked for research-backed clarification (`--clarify` on `/loops:work`, or in their own words; the triage signal `clarify_research`). See "Research session" below. Outside a run, research needs one: start `/loops:work <ticket> --clarify`.
 
 ## Inputs
 
@@ -21,7 +22,7 @@ The goal: a developer should be able to pin down every detail of a ticket before
 2. `<run dir>/research/memory.md`, when it exists (ai-memory briefing, `loops:memory`).
 3. Read-only repo facts: grep and ranged reads of the code the ticket names. Cite `path:line`.
 
-Do not read whole files. Do not start research here; `research/code.md` and `research/practices.md` are other phases' work.
+Do not read whole files. Do not start research here; `research/code.md` and `research/practices.md` are other phases' work. The research session reads them once they exist.
 
 ## Procedure
 
@@ -70,6 +71,16 @@ Do not read whole files. Do not start research here; `research/code.md` and `res
 7. **Outside a run.** Print the list in the reply, in the same line format. Write a file only when the user names one, and then add a `## Clarifications` section to that file rather than a new one.
 
 8. **Play back.** Before the charter is written, give the user one short paragraph: the reading the run will follow and the `inferred` items they should know about. This is a summary, not a question, and it asks nothing.
+
+## Research session
+
+Runs once, after the research briefs exist and before plan, only under `clarify_research` (WORKFLOW §2.1). At intake that run infers every point and asks nothing; the questions wait for this session.
+
+1. Read `clarifications.md`, then each brief's `## Open questions` and the parts of `research/code.md` (`## For the plan`), `research/web.md` and `research/practices.md` that bear on an open item. Do not re-read the code the briefs cite.
+2. For each intake item and each brief question that would change an AC, the plan or a test: when a brief settles it, write the answer with the brief's source (`research/code.md: path:line`, a URL); otherwise it is open.
+3. Ask the open ones (at most 5, hard ones first), each with the recommended answer the briefs support. "yes" accepts it. No user can answer (a headless run): infer as step 5 says.
+4. Record under `## Session <date> (research)`, numbering on from the intake items. An item that replaces an intake inference says so (`K7 replaces K2`). Log each as step 6 does. Update the charter: assumptions, and ACs while the plan is not approved (`loops run decide --topic charter --note "<AC change>"`).
+5. Tell the user in one line how many items the briefs settled, how many were asked, and what changed in the charter.
 
 ## Stop rules
 

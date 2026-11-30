@@ -42,7 +42,7 @@ loops install --target codex
 Needs `loops` on PATH (prebuilt; `install.sh`). Verify: `loops version`; `ls .codex/agents`.
 
 ## Hardware and budgets
-The `hardware-researcher` runs as a normal subagent (`loops hw --write`). Token budgets (`--budget`) are measured only if the SubagentStop payload carries `agent_transcript_path` *(unverified)*; otherwise they are advisory. Agent, role and concurrency limits always apply.
+The lead runs `loops hw --write` itself in research (no agent). Token budgets (`--budget`) are measured only if the SubagentStop payload carries `agent_transcript_path` *(unverified)*; otherwise they are advisory. Agent, role and concurrency limits always apply.
 
 ## Update
 Not automatic: `<plugin root>/bin/loops update --apply --platform codex` prints this manual route (PLATFORMS §9).

@@ -7,7 +7,7 @@ Canonical spec for how a ticket moves through loops. Skills, role agents, hooks 
 - **One master agent owns the run.** The main session, the *lead*, is the run's master agent. It runs every phase from intake to `loops run end` and is the only one that moves the run between phases, spawns and stops agents, records decisions and talks to the user. It holds the scope in `charter.md` and re-anchors on the run's recorded state at every phase change, after a compaction and in a resumed session, never on its memory (§2.7).
 - **Lead orchestrates, roles work.** The lead routes, relays and records. It reads reports, not code dumps. It does one-fact lookups, edits under ~30 lines and single test runs itself; everything else goes to a role agent.
 - **Autonomous by default.** The lead decides; it does not ask. The user is asked only at the checkpoints they opt into, per phase (§2.7). Every decision the lead takes in the user's place is recorded and shows in the report and the PR.
-- **Smallest sufficient run.** At intake the lead triages the request (§2.8): the simpler the task, the more steps it skips, so a typo fix does not pay for four researchers and a reviewer. `loops gate` is never skipped.
+- **Smallest sufficient run.** At intake the lead triages the request (§2.8): the simpler the task, the more steps it skips, so a typo fix does not pay for three researchers and a reviewer. `loops gate` is never skipped.
 - **Parallel by default.** Every run is planned as waves of role agents with disjoint file ownership. A one-file fix is still a wave with one agent.
 - **Contract first.** No implementer starts until the architect has written the interfaces, typed commands, DTOs and stubs the wave depends on, and the build is green.
 - **Claims need evidence.** Every implementer reports claims, and each claim names the evidence that proves it. Nothing counts as done until a different agent has verified it, unless triage skipped verification (§2.8), where the gate is the check.
@@ -27,7 +27,7 @@ Canonical spec for how a ticket moves through loops. Skills, role agents, hooks 
 | # | Phase (`run.Phase`) | Agents | Output in the run dir | Exit criteria |
 |---|---|---|---|---|
 | 0 | `intake` | lead (with `loops:clarify`) | `ticket.md`, `clarifications.md`, `charter.md` | The ticket is normalised and has a source; its open points are clarified; the charter and the checkpoints are recorded |
-| 1 | `research` | `web-researcher`, `practices-researcher`, `code-researcher`, `hardware-researcher` (parallel) | `research/web.md`, `research/practices.md`, `research/code.md`, `research/hardware.{json,md}` | All four outputs are written |
+| 1 | `research` | `web-researcher`, `practices-researcher`, `code-researcher` (parallel); the lead runs `loops hw --write` | `research/web.md`, `research/practices.md`, `research/code.md`, `research/hardware.{json,md}` | Every output triage kept is written |
 | 2 | `plan` | `planner` ↔ `plan-reviewer` (+ the user at a `plan` checkpoint) | `plan.v<N>.md`, `plan-review.r<N>.md` | The latest review is `APPROVE` (and the user approved, at a checkpoint) |
 | 3 | `implement` | `architect` (wave 0), then role engineers in waves 1…n | `reports/<agent-id>.md` (claims reports) | Every lane has reported |
 | 4 | `qa` | one `qa-verifier` per implementer (pipelined), then, together when the last lane reports, one `qa-quality` pass, one `qa-security` pass (`security-reviewer`) and the full gate the lead runs in the background | `qa/<agent-id>.r<N>.md`, `qa/quality.r<N>.md`, `qa/security.r<N>.md` | Every claim is `VERIFIED`, the quality pass and the security pass are `VERIFIED`, and `loops gate` is green |
@@ -53,7 +53,7 @@ QA starts pipelined: a verifier launches as soon as its implementer reports, eve
    Then **triage** (§2.8): read `ticket.md`, fill the signals, and run `loops run triage --kind … --files …`. It decides which of the steps below run.
 3. Read the active memory store (§7): ai-memory (`memory_briefing` once, then one `memory_query` with the ticket's key terms) or the file store (grep `.loops/memory/` for the same terms). Save the hits to `research/memory.md`, with a `## Recurring` section listing the pages whose `runs` hold 2+ run ids, and record `loops run event --kind memory --name briefing`. With the file store active, also record `loops run decide --topic memory-store --note "files: <why>"`. With no store, skip silently.
 4. Record the checkpoints: `loops run ask [<list>]` (§2.7). With no list it applies `.loops/config.json`.
-5. **Clarify**: load `loops:clarify` (`skills/clarify`). It scans the ticket for open points, infers each one with a recommended answer and records it in `clarifications.md`. Infer by default and record every inference: `clarifications.md`, a charter assumption that cites its item, and `loops run decide --topic assumption`. Ask only when the `intake` checkpoint is `ask`, the user asked, or an inference would be hard to undo; then ask a reachable user and record the answer with `--by user`. Open points beyond the 5-question cap are inferred (§2.7).
+5. **Clarify**: load `loops:clarify` (`skills/clarify`). It scans the ticket for open points, infers each one with a recommended answer and records it in `clarifications.md`. Infer by default and record every inference: `clarifications.md`, a charter assumption that cites its item, and `loops run decide --topic assumption`. Ask only when the `intake` checkpoint is `ask`, the user asked, or an inference would be hard to undo; then ask a reachable user and record the answer with `--by user`. Open points beyond the 5-question cap are inferred (§2.7). Under `--clarify` this session infers every point and asks nothing: the questions wait for the research session (§2.1), when the briefs can answer some of them.
 6. Write `charter.md` from `templates/CHARTER.md` (§2.7): the goal, the ACs as the ticket states them, what is in and out of scope, constraints, and the assumptions taken where the ticket is unclear. A `trivial` run (§2.8) writes only the goal and the ACs. The ACs are final when the plan is approved.
 
 Flags on `/loops:work`:
@@ -62,16 +62,18 @@ Flags on `/loops:work`:
 - `--no-pr`: write `pr.md` but do not push.
 - `--models=cheap`: run every role one tier lower, except planner and plan-reviewer.
 - `--full`: skip nothing (`loops run triage --full`, §2.8).
+- `--clarify`: clarify the ticket again with the research briefs, and ask the user what they leave open (`loops run triage --clarify-research`, §2.1). The user's own words ("use the research to clarify the ticket") mean the same.
 
 ### 2.1 Research
 
-- Launch the four researchers together, in parallel where the platform allows (`skills/work/platforms/<p>.md`).
-- **`hardware-researcher`** runs exactly one command, `loops hw --write`, which writes `research/hardware.json` and `research/hardware.md`, then replies with the one-line recommendation. It is the cheapest agent in the run. On platforms without subagents (tier D), the lead runs `loops hw --write` itself.
-- **`practices-researcher`** first scans the project's own rules and lists every conflict with loops' rules under `## Project rules that supersede loops` (§1).
+- Launch the researchers triage kept (§2.8) together, in parallel where the platform allows (`skills/work/platforms/<p>.md`).
+- **Hardware** is not an agent: the lead runs `loops hw --write` itself (step `research-hardware`), which writes `research/hardware.json` and `research/hardware.md`.
+- **`practices-researcher`** first scans the project's own rules and lists every conflict with loops' rules under `## Project rules that supersede loops` (§1). That section depends only on the rule files, so loops caches it (the rules cache, §2.8): leaving research saves a fresh brief's section, and a later run whose rule files are unchanged gets `research/practices.md` from the cache at triage instead of the agent.
 - **`code-researcher`** first records the detected languages: `loops lang detect --write` writes `research/language.json` (each pack's `id`, root and build-tool variant). A pin in `.loops/config.json` `languages` overrides detection. The planner, the gate and the hooks use that list; each language's pack is `specs/languages/<id>/` and its skill `loops:lang-<id>`.
 - Each gets the same inputs: `ticket.md`, `research/memory.md`, the project root, and the plugin `specs/` path (`loops path specs`).
 - Each brief is at most 600 words. It contains facts with sources (`path:line`, a URL, or `spec §`) and has a `## Open questions` section.
 - A researcher may run narrower memory queries (§7). It must verify any memory hit against the current source before citing it, because memory is historical evidence, not truth.
+- **Research-backed clarify** (only when the user asks: `--clarify`, or in their own words; recorded by `loops run triage --clarify-research`). Triage keeps `clarify` and `research-code` in any tier. When the briefs exist, before plan, the lead runs a second `loops:clarify` session over the intake items and the briefs' `## Open questions`: a point a brief settles is answered with its `path:line` or URL; the rest are asked (at most 5, each with the recommended answer the briefs now support). The answers update `clarifications.md` and the charter (assumptions, and ACs while the plan is not approved). The brief's next step (`loops run brief`) names it.
 
 ### 2.2 Plan
 
@@ -250,7 +252,7 @@ Every spawn passes `Charter: <abs path>` (§3), and every role reads it first. A
 | Checkpoint | When the lead stops | What it shows; the choices |
 |---|---|---|
 | `intake` | after the charter is written | the charter; Continue / Edit scope / Stop |
-| `research` | when the four briefs exist | their `## Open questions`; the user answers or says Continue |
+| `research` | when the briefs triage kept exist | their `## Open questions`; the user answers or says Continue |
 | `plan` (alias `approve`) | after `APPROVE`, and when plan rounds run out | a ≤25-line plan summary or the open blocking items; Approve / Request changes / Stop |
 | `implement` | after wave 0 and after each wave reports | the lanes and their claims; Continue / Stop |
 | `qa` | when the gate is green, and when QA rounds run out | the verdicts and the quality pass, or the failing claim; Continue / a decision / Stop |
@@ -298,8 +300,9 @@ A one-line typo fix and a new payment flow should not cost the same. The lead tr
 | `--kind` | `docs`, `typo`, `config`, `test` (no behaviour change); `bugfix`, `feature` (behaviour change); `refactor` (structure only); `upgrade` (a language, toolchain or dependency upgrade; implies `deps`) |
 | `--files N` | files the change touches: an estimate at intake, the real count at the recheck |
 | `--langs N` | language packs the change touches (default 1) |
-| `--touches` | risk areas: `api` (public interface, contract, CLI or wire format), `schema` (persisted data, migrations), `security` (auth, crypto, secrets, untrusted input), `concurrency`, `deps`, `external` (an outside API or library to look up) |
+| `--touches` | risk areas: `api` (public interface, contract, CLI or wire format), `schema` (persisted data, migrations), `security` (auth, crypto, secrets, untrusted input), `concurrency`, `deps`, `external` (facts defined outside the repo to look up: an outside API, library, standard, or a reference design or product the ticket matches), `layer` (a new package, module or layer) |
 | `--unclear` | the ticket has open points |
+| `--clarify-research` | the user asked to clarify the ticket with the research briefs (§2.1) |
 
 When unsure, the lead picks the larger estimate and names the touch: triage errs toward running a step.
 
@@ -307,11 +310,13 @@ When unsure, the lead picks the larger estimate and names the touch: triage errs
 
 | Tier | When | Runs |
 |---|---|---|
-| `standard` | 2+ languages, more than 5 files, an unknown kind, or `api`, `schema` or `concurrency` touched | everything |
+| `standard` | 2+ languages, more than 5 files, an unknown kind, or `api`, `schema` or `concurrency` touched | everything (`research-practices` only as below) |
 | `trivial` | `docs`, `typo`, `config` or `test`, at most 2 files, nothing touched | the gate only (and clarify when `--unclear`); the charter holds only the goal and the ACs, and there is no `reflection.md` |
 | `small` | anything else | `memory`, `research-code`, `planner`, `qa-verify`, and `product-proof` when the kind changes behaviour |
 
-Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `security` or `deps` keeps `research-practices` and `qa-security`; `deps` keeps `architect` (wave 0 owns manifests and lockfiles); `--unclear` keeps `clarify`.
+Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `security` or `deps` keeps `research-practices` and `qa-security`; `layer` keeps `research-practices`; `deps` keeps `architect` (wave 0 owns manifests and lockfiles); `--unclear` keeps `clarify`; `--clarify-research` keeps `clarify` and `research-code`.
+
+**The rules cache.** In the `small` and `standard` tiers, `research-practices` also runs when the rules cache misses, and only then without one of its touches. The cache key hashes the loops version and the files the practices-researcher scans first: `AGENTS.md`, `CLAUDE.md` and every `AGENTS.md` and `CLAUDE.md` below the root, `.cursorrules`, `.cursor/rules/`, `CONTRIBUTING*`, `.loops/config.json` and each detected pack's `config_files`. `loops run triage` looks the key up (signal `rules_cached`) and prints a `rules:` line; on a hit with the step skipped it writes `research/practices.md` from the cache (the cached `## Project rules that supersede loops` section, marked as cached). Leaving research (`loops run phase` from `research` to a later phase) saves the section of a brief the researcher wrote, once per key. Entries live in the main checkout's `.loops/cache/rules/`, shared by its worktrees. A `trivial` run never runs the researcher for the cache.
 
 **Steps and what replaces them when skipped.**
 
@@ -319,9 +324,10 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 |---|---|---|
 | `clarify` | intake | no `clarifications.md`; the narrowest reading goes to the charter's assumptions (§2.7) |
 | `memory` | intake | no briefing or query; no `research/memory.md` |
-| `research-web`, `research-practices` | research | no brief; the planner works from the ticket and the code brief |
+| `research-web` | research | no brief; the planner works from the ticket and the code brief |
+| `research-practices` | research | the rules cache's `research/practices.md` when it has one; otherwise no brief |
 | `research-code` | research | the lead runs `loops lang detect --write` itself |
-| `research-hardware` | research | `loops plan check` probes the machine itself |
+| `research-hardware` | research | (kept: the lead runs `loops hw --write`) `loops plan check` probes the machine itself |
 | `planner` | plan | the lead writes a short `plan.v1.md` from `templates/PLAN.md` (ACs, one lane per AC, the proof plan) and runs `loops plan check` on it |
 | `plan-review` | plan | the plan is accepted when `loops plan check` is clean; no `plan` verdict is recorded |
 | `architect` | implement | no wave 0; the lane writes the contract it needs, and the gate's build check covers it |
@@ -416,12 +422,12 @@ The user may cap concurrent agents (`--max-agents N`), tokens per phase (`--budg
 | `loops gate` | `gate`, one per check (with `pack` when several packs are detected) plus `all` |
 
 The CLI commands that write these events:
-- `loops run phase <phase> [--note]`: records the phase, then prints the brief (§2.7) and a last line `Checkpoint: ask|auto` for that phase, the answer `loops run checkpoint` gives. Exit 1, recording nothing, when it would leave intake before `loops run triage` (§2.8; not with triage off).
+- `loops run phase <phase> [--note]`: records the phase, then prints the brief (§2.7) and a last line `Checkpoint: ask|auto` for that phase, the answer `loops run checkpoint` gives. Leaving `research` it saves the practices brief's project rules to the rules cache (§2.8). Exit 1, recording nothing, when it would leave intake before `loops run triage` (§2.8; not with triage off).
 - `loops run ask [<list>]`: records the checkpoints (phase names, `approve`, `pr`, `all` or `none`; no list = `.loops/config.json` `ask`) and prints them.
 - `loops run checkpoint <phase>`: prints `ask` when the lead stops for the user at that phase, else `auto`. Writes nothing.
 - `loops run decide --topic T --note text [--by lead|user] [--ref f] [--phase P]`: records a decision.
 - `loops run brief [--json]`: prints the lead's re-anchor: the run, the charter, the phase path, checkpoints, the triage, running agents, open failures, the gate, the latest decisions and the next step. Writes nothing.
-- `loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--keep s,…] [--skip s,…] [--reason r]`, `loops run triage --recheck --files N [--touches …]`, `loops run triage --full`: records the tier and the skipped steps (§2.8) and prints them. Exit 2 on a bad flag, an unknown kind, touch or step (`gate` is never a step), or `--keep`/`--skip` without `--reason`.
+- `loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--clarify-research] [--keep s,…] [--skip s,…] [--reason r]`, `loops run triage --recheck --files N [--touches …]`, `loops run triage --full`: records the tier and the skipped steps (§2.8) and prints them, with a `rules:` line from the rules cache. Exit 2 on a bad flag, an unknown kind, touch or step (`gate` is never a step), or `--keep`/`--skip` without `--reason`.
 - `loops run step <step>`: prints `skip` when the run skips that step, else `run`. Writes nothing.
 - `loops run event --kind K [--name --target --from --to --status --ok --round --wave --role --agent --model --ref --note --phase --ms]`
 - `loops run loopback --from R --to A --round N [--note] [--phase]`
@@ -504,7 +510,7 @@ A required race or substitute check that is skipped fails the full gate, as a sk
 
 A full pass records `gate all ok`, which clears the dirty flags (`run.State.SourceDirty` for any pack's sources; `GoDirty` for `.go` files, kept for compatibility). A scoped run (`--pkgs`, `--only`, `--enable` or `--security`) never records `all`, and `--security` records no `gate` events at all. A `--pkgs` run with no `--only` or `--skip` records `gate scope` (Target: its packages as paths from the project root, `dir` or `dir/...`). While the latest `all` is green, the sources are dirty exactly when a source file edited after it has no later green `scope` covering it; those files are `run.State.Unchecked` (JSON `unchecked`). A red `all` lists its failed checks in `target`. A full gate records a `gate-start` note when it starts (`run.State.GateRunning` until its `all` event, at most `run.GateRunningMax`).
 
-The **Stop gate** (`stop-gate`) stops the lead from ending its turn while the run is active, a source file of any pack has changed since the last full pass (`run.State.SourceDirty`, JSON `source_dirty`; not only `.go` files), and no agent lane is running. It also lets the lead wait while a full gate runs (`GateRunning`), as for a running lane. Its reason follows the once-per-run rule: before the QA tail it says to follow `loops run next`, not to run the full gate; with a green full gate, or a red one that failed only per-file checks, it names the unchecked files and the `loops gate --pkgs …` that covers them; with a red full gate on an unchanged tree it says to fix the failures, not to re-run the gate; otherwise it asks for `loops gate`. The escape hatches are `LOOPS_GATE=off` and `loops run end --outcome abandoned`.
+The **Stop gate** (`stop-gate`) stops the lead from ending its turn while the run is active, a source file of any pack has changed since the last full pass (`run.State.SourceDirty`, JSON `source_dirty`; not only `.go` files), and no agent lane is running. It also lets the lead wait while a full gate runs (`GateRunning`), as for a running lane. Its reason follows the once-per-run rule: before the QA tail it says to follow the brief's next step (`loops run brief`), not to run the full gate; with a green full gate, or a red one that failed only per-file checks, it names the unchecked files and the `loops gate --pkgs …` that covers them; with a red full gate on an unchanged tree it says to fix the failures, not to re-run the gate; otherwise it asks for `loops gate`. The escape hatches are `LOOPS_GATE=off` and `loops run end --outcome abandoned`.
 
 The **end gate** closes the same hole at `loops run end --outcome done`, which would otherwise end the run and with it the Stop gate. It refuses `done` while a source file changed since the last green full pass and no green `scope` covers it (with no running-lane exemption: ending is final), or while the latest `all` (unless `Rechecked`) or `coverage` gate result is red (`run.EndReason`). A run with no gate result and no source change (no detected pack, a docs-only run) may end `done`. `failed` and `abandoned` always end. `LOOPS_GATE=off` skips it.
 

@@ -34,7 +34,7 @@ Project rules win: when you follow a project rule over a loops rule, record it w
 3. Check repo conventions in the nearest `AGENTS.md` and existing code before asserting a rule applies; the repo wins over the generic spec when they differ, and say so.
 4. Verify any memory hit against current source before citing.
 5. Write `research/practices.md`: one bullet per rule, `rule - why it applies here - spec §n or path:line`.
-6. End with `## Project rules that supersede loops` (or "none") and `## Open questions`.
+6. End with `## Project rules that supersede loops` (or "none") and `## Open questions`. Keep that heading exact and put only rule-file conflicts under it: loops caches the section for later runs with the same rule files (WORKFLOW §2.8).
 
 ## Output
 `<Run dir>/research/practices.md`, at most 600 words. Final message (at most 120 words): the rules that most constrain the design and the file path.

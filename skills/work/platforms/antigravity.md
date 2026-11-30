@@ -3,7 +3,7 @@
 Read with `skills/work/SKILL.md`. Facts: `specs/PLATFORMS.md` §2-4. Covers both the Antigravity IDE app and CLI (`agy`).
 
 ## Spawn
-- Custom subagent files (`agents/<role>.md` in the native plugin, `.agents/agents/<role>.md` in project scope, `~/.gemini/config/agents/<role>.md` in user scope) set `subagent: true`, `mainAgent: false`, `model: inherit` (unless built with `loops port build --models`), `commandExecutionPolicy: "auto"`, and explicit role-tailored `tools:` allowlists (`hardware-researcher`: `[run_command, send_message]`; `web-researcher`: `[view_file, write_to_file, run_command, grep_search, find_by_name, list_dir, send_message, search_web]`; other read-only roles: same list plus `edit_file`, excluding `replace_file_content` and `search_web`; implementers: full list including `replace_file_content` and `edit_file` (the desktop IDE's edit tool)). Read-only roles enforce `write_to_file` run-dir scoping via `PreToolUse` `write-guard`, while `run_command` remains instruction-enforced via the body note.
+- Custom subagent files (`agents/<role>.md` in the native plugin, `.agents/agents/<role>.md` in project scope, `~/.gemini/config/agents/<role>.md` in user scope) set `subagent: true`, `mainAgent: false`, `model: inherit` (unless built with `loops port build --models`), `commandExecutionPolicy: "auto"`, and explicit role-tailored `tools:` allowlists (`web-researcher`: `[view_file, write_to_file, run_command, grep_search, find_by_name, list_dir, send_message, search_web]`; other read-only roles: same list plus `edit_file`, excluding `replace_file_content` and `search_web`; implementers: full list including `replace_file_content` and `edit_file` (the desktop IDE's edit tool)). Read-only roles enforce `write_to_file` run-dir scoping via `PreToolUse` `write-guard`, while `run_command` remains instruction-enforced via the body note.
 - Spawn with `invoke_subagent` targeting the role (`<role>`), starting the prompt with the prompt header (Run dir, Specs, Templates, Loops, Role, Agent id, Wave, Language, Charter) and the agent's plan block (or input file list).
 - If subagents are unavailable, fall back to Tier D solo mode (`specs/PLATFORMS.md` §4).
 
@@ -53,7 +53,7 @@ Project scope writes `.agents/{skills,agents,rules,hooks.json}` (hook commands p
 After installing or updating, run `/skills reload` in the Antigravity app or `agy` CLI. In `agy`, each skill is also exposed as a slash command (`/work`, `/init`, `/status`, `/report`). Verify: `loops version`; `loops path agents`.
 
 ## Hardware and budgets
-The `hardware-researcher` runs as a normal `invoke_subagent` (`loops hw --write`). Token budgets (`--budget`) are advisory on this platform; agent-count and role limits still apply.
+The lead runs `loops hw --write` itself in research (no agent). Token budgets (`--budget`) are advisory on this platform; agent-count and role limits still apply.
 
 ## Update
 Not automatic: `<plugin root>/bin/loops update --apply --platform antigravity` prints the manual route (PLATFORMS §9). Native plugin: pull and re-run `agy plugin install ./platforms/antigravity`. Installer: `npx ai-loops --target antigravity --force` (or `install.sh --target antigravity --force`; `loops update --platform antigravity` prints the route). Run `/skills reload` after updating.

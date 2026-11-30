@@ -38,7 +38,7 @@ loops install --target opencode
 Writes `.opencode/agents/loops/`, `.opencode/commands/loops/`, `.opencode/plugins/loops.ts`, `.agents/skills/`. Needs `loops` on PATH (prebuilt; `install.sh`). Verify: `loops version`; AGENTS.md is read natively.
 
 ## Hardware and budgets
-The `hardware-researcher` runs as a normal subagent (`loops hw --write`). Token budgets (`--budget`) are advisory on this platform; agent-count and role limits still apply.
+The lead runs `loops hw --write` itself in research (no agent). Token budgets (`--budget`) are advisory on this platform; agent-count and role limits still apply.
 
 ## Update
 Not automatic: `<plugin root>/bin/loops update --apply --platform opencode` prints this manual route (PLATFORMS §9).

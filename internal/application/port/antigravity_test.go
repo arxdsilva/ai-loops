@@ -180,13 +180,6 @@ func TestAntigravityAgents(t *testing.T) {
 	p, src := loadFixture(t)
 	p.Agents = append(p.Agents,
 		plugin.Agent{
-			Name:        "hardware-researcher",
-			Description: "Probe hardware.",
-			Tier:        plugin.TierHaiku,
-			ReadOnly:    true,
-			Body:        "Hardware body.\n",
-		},
-		plugin.Agent{
 			Name:        "web-researcher",
 			Description: "Research web.",
 			Tier:        plugin.TierSonnet,
@@ -206,11 +199,10 @@ func TestAntigravityAgents(t *testing.T) {
 	}
 
 	wantTools := map[string][]string{
-		"agents/hardware-researcher.md": {"run_command", "send_message"},
-		"agents/web-researcher.md":      {"view_file", "write_to_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message", "search_web"},
-		"agents/planner.md":             {"view_file", "write_to_file", "edit_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message"},
-		"agents/domain-engineer.md":     {"view_file", "write_to_file", "replace_file_content", "edit_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message"},
-		"agents/scout.md":               {"view_file", "write_to_file", "replace_file_content", "edit_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message"},
+		"agents/web-researcher.md":  {"view_file", "write_to_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message", "search_web"},
+		"agents/planner.md":         {"view_file", "write_to_file", "edit_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message"},
+		"agents/domain-engineer.md": {"view_file", "write_to_file", "replace_file_content", "edit_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message"},
+		"agents/scout.md":           {"view_file", "write_to_file", "replace_file_content", "edit_file", "run_command", "grep_search", "find_by_name", "list_dir", "send_message"},
 	}
 	for file, want := range wantTools {
 		fm, _, err := parseFrontmatter(file, []byte(byPath[file]))

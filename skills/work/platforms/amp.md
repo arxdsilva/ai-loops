@@ -37,7 +37,7 @@ loops install --target amp
 Writes `.agents/skills/`; rules come from AGENTS.md. Needs `loops` on PATH (prebuilt; `install.sh`). Verify: `loops version`; `loops path agents`.
 
 ## Hardware and budgets
-The `hardware-researcher` runs as a normal subagent (`loops hw --write`). Token budgets (`--budget`) are advisory on this platform; agent-count and role limits still apply.
+The lead runs `loops hw --write` itself in research (no agent). Token budgets (`--budget`) are advisory on this platform; agent-count and role limits still apply.
 
 ## Update
 Not automatic: `<plugin root>/bin/loops update --apply --platform amp` prints this manual route (PLATFORMS §9).

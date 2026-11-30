@@ -199,7 +199,7 @@ func TestStopReasonBeforeQATail(t *testing.T) {
 			at(1, Event{Kind: KindPhase, Phase: p}),
 			at(2, Event{Kind: KindStep, Name: "Edit", Target: "a.go"}),
 		})
-		if got := StopReason(s); !strings.Contains(got, "follow `loops run next`") || !strings.Contains(got, "at the QA tail, not now") {
+		if got := StopReason(s); !strings.Contains(got, "follow the next step in `loops run brief`") || !strings.Contains(got, "at the QA tail, not now") {
 			t.Errorf("%q: %q", p, got)
 		}
 	}

@@ -61,7 +61,7 @@ func TestDecideSkips(t *testing.T) {
 	}{
 		{
 			"small bugfix keeps the core and the proof",
-			Signals{Kind: TaskBugfix, Files: 3},
+			Signals{Kind: TaskBugfix, Files: 3, RulesCached: true},
 			[]Step{StepMemory, StepResearchCode, StepPlanner, StepQAVerify, StepProductProof},
 			[]Step{StepClarify, StepResearchWeb, StepResearchPractices, StepResearchHardware, StepPlanReview, StepArchitect, StepQAPerLane, StepQuality, StepSecurity, StepReflect},
 		},
@@ -91,9 +91,45 @@ func TestDecideSkips(t *testing.T) {
 		},
 		{
 			"external keeps web research",
-			Signals{Kind: TaskFeature, Files: 2, Touches: []Touch{TouchExternal}},
+			Signals{Kind: TaskFeature, Files: 2, Touches: []Touch{TouchExternal}, RulesCached: true},
 			[]Step{StepResearchWeb},
 			[]Step{StepResearchPractices, StepSecurity},
+		},
+		{
+			"rules not cached keep practices",
+			Signals{Kind: TaskBugfix, Files: 3},
+			[]Step{StepResearchPractices},
+			[]Step{StepResearchWeb},
+		},
+		{
+			"a trivial run never refreshes the rules",
+			Signals{Kind: TaskTypo, Files: 1},
+			nil,
+			[]Step{StepResearchPractices},
+		},
+		{
+			"standard with cached rules skips only practices",
+			Signals{Kind: TaskFeature, Files: 9, RulesCached: true},
+			[]Step{StepClarify, StepResearchWeb, StepResearchCode, StepResearchHardware, StepPlanReview, StepArchitect, StepQAPerLane, StepQuality, StepSecurity, StepProductProof, StepReflect},
+			[]Step{StepResearchPractices},
+		},
+		{
+			"standard without cached rules skips nothing",
+			Signals{Kind: TaskFeature, Files: 9},
+			Steps[:],
+			nil,
+		},
+		{
+			"a new layer keeps practices",
+			Signals{Kind: TaskFeature, Files: 9, Touches: []Touch{TouchLayer}, RulesCached: true},
+			[]Step{StepResearchPractices},
+			nil,
+		},
+		{
+			"clarify-research keeps clarify and code research in a trivial run",
+			Signals{Kind: TaskDocs, Files: 1, ClarifyResearch: true},
+			[]Step{StepClarify, StepResearchCode},
+			[]Step{StepResearchWeb, StepResearchPractices, StepPlanner},
 		},
 	}
 	for _, c := range cases {
@@ -252,7 +288,10 @@ func TestNextFollowsTriage(t *testing.T) {
 	}{
 		{"untriaged intake", state(phase(PhaseIntake)), "triage the request (loops run triage)"},
 		{"trivial intake skips research", state(tri(trivial), phase(PhaseIntake)), "then enter plan: triage skipped research"},
-		{"small research count", state(tri(small), phase(PhaseResearch)), "when the 1 research output(s) triage kept exist"},
+		{"small research count", state(tri(small), phase(PhaseResearch)), "when the 2 researcher brief(s) triage kept exist, enter plan"},
+		{"cached rules research count", state(tri(Signals{Kind: TaskBugfix, Files: 2, RulesCached: true}), phase(PhaseResearch)), "when the 1 researcher brief(s) triage kept exist"},
+		{"standard research runs hw", state(tri(Signals{Kind: TaskFeature, Files: 9}), phase(PhaseResearch)), "run loops hw --write yourself; when the three researcher briefs exist, enter plan"},
+		{"clarify-research after research", state(tri(Signals{Kind: TaskBugfix, Files: 2, ClarifyResearch: true}), phase(PhaseResearch)), "clarify again with the briefs (loops:clarify, research session)"},
 		{"trivial plan", state(tri(trivial), phase(PhasePlan)), "write a short plan.v1.md yourself"},
 		{"small plan", state(tri(small), phase(PhasePlan)), "triage skipped the plan-reviewer"},
 		{"implement asks for a recheck", state(tri(small), phase(PhaseImplement)), "loops run triage --recheck"},

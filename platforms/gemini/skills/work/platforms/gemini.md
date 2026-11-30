@@ -39,7 +39,7 @@ gemini extensions install ./ai-loops/platforms/gemini   # no subdirectory instal
 *(unverified: subdirectory installs; otherwise clone and `gemini extensions install ./ai-loops/platforms/gemini`)*. Needs `loops` on PATH (prebuilt; `install.sh`). Verify: `loops version`.
 
 ## Hardware and budgets
-The `hardware-researcher` runs as a normal subagent (`loops hw --write`). Token budgets (`--budget`) are advisory on this platform; agent-count and role limits still apply.
+The lead runs `loops hw --write` itself in research (no agent). Token budgets (`--budget`) are advisory on this platform; agent-count and role limits still apply.
 
 ## Update
 Not automatic: `<plugin root>/bin/loops update --apply --platform gemini` prints this manual route (PLATFORMS §9).

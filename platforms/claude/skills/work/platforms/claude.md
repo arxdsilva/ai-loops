@@ -46,7 +46,7 @@ Automatic: the `trace` hook records the label from the `Agent` call (the prompt'
 Verify: `loops version` resolves (the root shim builds from the checkout; needs Go), then `/loops:init`.
 
 ## Hardware and budgets
-The `hardware-researcher` runs as a normal subagent (`loops hw --write`). Token budgets (`--budget`) are measured from agent transcripts on this platform.
+The lead runs `loops hw --write` itself in research (no agent). Token budgets (`--budget`) are measured from agent transcripts on this platform.
 
 ## Update
 `claude plugin marketplace update ai-loops && claude plugin update loops@ai-loops` (or run `loops update --platform claude`).

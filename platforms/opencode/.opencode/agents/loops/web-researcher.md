@@ -1,5 +1,5 @@
 ---
-description: "Research phase: external facts for a ticket (library docs, API behaviour, known pitfalls) from the web, with sources. Writes research/web.md."
+description: "Research phase: external facts for a ticket (library docs, API behaviour, standards, reference designs, known pitfalls) from the web, with sources. Writes research/web.md."
 mode: subagent
 permissions:
   - action: edit

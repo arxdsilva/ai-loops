@@ -101,7 +101,7 @@ edge("charter", "g1", "flow", ("b", 0.5), ("t", 0.5))
 group("research", 486, R1, 310, GH)
 RY = [R1 + 40, R1 + 98, R1 + 156, R1 + 214]
 for nid, name, (k, chip) in zip(("web", "prac", "code", "hw"),
-                                ("web-researcher", "practices-researcher", "code-researcher", "hardware-researcher"),
+                                ("web-researcher", "practices-researcher", "code-researcher", "lead (no agent)"),
                                 (("tool", "WebSearch · WebFetch"), ("art", "AGENTS.md · specs"),
                                  ("loops", "loops lang detect"), ("loops", "loops hw"))):
     node(nid, "agent", 514, RY.pop(0), 252, 50, name, None, PH["research"])

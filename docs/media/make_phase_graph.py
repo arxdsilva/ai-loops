@@ -21,8 +21,8 @@ GATE_H = 90                            # gate box height, at the card's bottom
 PHASES = [
     ("intake", "#334155", "lead", ["Reads the ticket,", "fills the gaps,", "sets the scope"],
      ["charter.md:", "goal, ACs, scope"]),
-    ("research", "#2563eb", "4 researchers", ["Web, practices,", "your code, your", "machine's limits"],
-     ["4 briefs written"]),
+    ("research", "#2563eb", "3 researchers", ["Web, practices,", "your code, your", "machine's limits"],
+     ["briefs written"]),
     ("plan", "#7c3aed", "planner · reviewer", ["Waves of work", "and a proof", "for every AC"],
      ["reviewer says", "APPROVE"]),
     ("implement", "#0891b2", "architect · engineers", ["Contracts first,", "then parallel", "lanes, tests first"],
@@ -114,7 +114,7 @@ def render():
     H = leg_y + 30
     p = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
          f'aria-label="loops in a nutshell: a ticket goes through seven phases, each with a gate that must pass before the next. '
-         f'intake ends with charter.md, research with four briefs, plan with the reviewer saying APPROVE, implement with every lane '
+         f'intake ends with charter.md, research with its briefs, plan with the reviewer saying APPROVE, implement with every lane '
          f'reporting claims and evidence, qa with every claim VERIFIED and loops gate green, product with every acceptance criteria '
          f'proven and the PR opened, reflect with lessons saved. Failed plans, claims and ACs go back, a limited number of times.">',
          '<title>loops in a nutshell</title>',

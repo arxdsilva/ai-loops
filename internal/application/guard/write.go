@@ -8,7 +8,6 @@ import (
 
 var readOnlyRoles = map[string]bool{
 	"code-researcher":      true,
-	"hardware-researcher":  true,
 	"plan-reviewer":        true,
 	"planner":              true,
 	"practices-researcher": true,

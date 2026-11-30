@@ -15,7 +15,6 @@ func TestCheckWrite_ReadOnlyRoles(t *testing.T) {
 	)
 	readOnly := []string{
 		"code-researcher",
-		"hardware-researcher",
 		"plan-reviewer",
 		"planner",
 		"practices-researcher",
