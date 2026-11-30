@@ -41,7 +41,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: sh "$RUNNER_TEMP/publish-release.sh" "$TAG" dist
   # Publishes the npm launcher (npx ai-loops) at the tag's version, after the
-  # binaries it downloads are on the release. Skips when NPM_TOKEN is unset.
+  # binaries it downloads are on the release. Authenticates with npm trusted
+  # publishing (OIDC, no token): the ai-loops package on npmjs.com must list
+  # both ci.yml (the automatic release calls this workflow, and npm checks the
+  # caller) and release-assets.yml (tag pushes and manual runs) as trusted
+  # publishers for arxdsilva/ai-loops, with direct publishing allowed.
   npm:
     needs: assets
     runs-on: ubuntu-latest
@@ -51,21 +55,23 @@ jobs:
       id-token: write
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
+          node-version: 24
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@^11.5.1 && npm --version
       - name: publish ai-loops to npm
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "NPM_TOKEN is not set; skipping npm publish"; exit 0; fi
           if [ ! -f npm/package.json ]; then echo "$TAG has no npm package; skipping"; exit 0; fi
           cd npm
           version=${TAG#v}
           if [ "$(npm view "ai-loops@$version" version 2>/dev/null)" = "$version" ]; then echo "ai-loops@$version is already published"; exit 0; fi
           npm version --no-git-tag-version "$version"
-          npm publish --provenance --access public
+          if ! npm publish --access public; then
+            echo "::error::npm publish failed. On npmjs.com, ai-loops > Settings > Trusted publishing must list GitHub Actions publishers for arxdsilva/ai-loops with the workflow files ci.yml and release-assets.yml, no environment, and direct npm publish allowed."
+            exit 1
+          fi
