@@ -259,7 +259,7 @@ func phaseCounts(s run.State) map[run.Phase]string {
 	if n := lb[run.PhaseQA]; n > 0 {
 		count[run.PhaseQA] = fmt.Sprintf(" ↺%d/%d", n, run.MaxQARounds)
 	}
-	if n := lb[run.PhaseProduct]; n > 0 {
+	if n := run.ProductRounds(s); n > 0 {
 		count[run.PhaseProduct] = fmt.Sprintf(" ↺%d/%d", n, run.MaxProductRounds)
 	}
 	return count

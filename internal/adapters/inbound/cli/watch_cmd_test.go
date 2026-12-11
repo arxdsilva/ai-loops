@@ -161,3 +161,17 @@ func TestPhaseStripVisitAware(t *testing.T) {
 		})
 	}
 }
+
+func TestPhaseCountsProductDistinctRounds(t *testing.T) {
+	s := run.State{LoopBacks: []run.LoopBack{
+		{From: "product-reviewer", To: "W1", Phase: run.PhaseProduct, Round: 1},
+		{From: "lead", To: "W1", Phase: run.PhaseProduct, Round: 1},
+	}}
+	if got := phaseCounts(s)[run.PhaseProduct]; got != " ↺1/2" {
+		t.Fatalf("one round recorded twice: %q, want %q", got, " ↺1/2")
+	}
+	s.LoopBacks = append(s.LoopBacks, run.LoopBack{From: "product-reviewer", To: "W1", Phase: run.PhaseProduct, Round: 2})
+	if got := phaseCounts(s)[run.PhaseProduct]; got != " ↺2/2" {
+		t.Fatalf("two rounds: %q, want %q", got, " ↺2/2")
+	}
+}

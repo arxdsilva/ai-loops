@@ -200,6 +200,57 @@ func TestRunSubcommands(t *testing.T) {
 	}
 }
 
+func TestRunLoopbackIdempotent(t *testing.T) {
+	e := rcSetup(t, "")
+	e.do("run", "start", "--title", "x")
+	e.do("run", "triage", "--full")
+	loopBacks := func() int {
+		n := 0
+		for _, ev := range e.events() {
+			if ev.Kind == run.KindLoopBack {
+				n++
+			}
+		}
+		return n
+	}
+	base := []string{"run", "loopback", "--from", "product-reviewer", "--to", "W1-x", "--round", "1", "--phase", "product"}
+	if e.do(append(base, "--note", "AC-2 gap")...) != 0 || loopBacks() != 1 {
+		t.Fatalf("first call: %q", e.err)
+	}
+	// Same from, to, phase and round with other words: skipped, silently.
+	if code := e.do(append(base, "--note", "AC-2 gap, reworded")...); code != 0 || loopBacks() != 1 || e.out.Len() != 0 || e.err.Len() != 0 {
+		t.Fatalf("duplicate: exit %d, %d loop-backs, out %q, err %q", code, loopBacks(), e.out, e.err)
+	}
+	// Each field of the key, changed alone, records a new loop-back.
+	want := 1
+	for _, args := range [][]string{
+		{"run", "loopback", "--from", "lead", "--to", "W1-x", "--round", "1", "--phase", "product"},
+		{"run", "loopback", "--from", "product-reviewer", "--to", "W2-y", "--round", "1", "--phase", "product"},
+		{"run", "loopback", "--from", "product-reviewer", "--to", "W1-x", "--round", "2", "--phase", "product"},
+		{"run", "loopback", "--from", "product-reviewer", "--to", "W1-x", "--round", "1", "--phase", "qa"},
+	} {
+		want++
+		if e.do(args...) != 0 || loopBacks() != want {
+			t.Fatalf("%v: %d loop-backs, want %d (%q)", args, loopBacks(), want, e.err)
+		}
+	}
+	// Without --round, every call records: a gate that fails the same lane
+	// twice must leave two loop-backs.
+	gate := []string{"run", "loopback", "--from", "gate", "--to", "W1-x", "--phase", "qa"}
+	for i := 0; i < 2; i++ {
+		want++
+		if e.do(gate...) != 0 || loopBacks() != want {
+			t.Fatalf("unnumbered call %d: %d loop-backs, want %d (%q)", i+1, loopBacks(), want, e.err)
+		}
+	}
+	// An explicit --round 0 is numbered, so its repeat is skipped.
+	numbered := []string{"run", "loopback", "--from", "gate", "--to", "W3-z", "--phase", "qa", "--round", "0"}
+	want++
+	if e.do(numbered...) != 0 || e.do(numbered...) != 0 || loopBacks() != want {
+		t.Fatalf("explicit round 0: %d loop-backs, want %d (%q)", loopBacks(), want, e.err)
+	}
+}
+
 func TestRunEndAbandoned(t *testing.T) {
 	e := rcSetup(t, "")
 	e.do("run", "start", "--title", "x")

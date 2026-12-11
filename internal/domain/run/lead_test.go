@@ -160,6 +160,10 @@ func TestNext(t *testing.T) {
 		{"qa green, edit, covering scope", state(phase(PhaseQA), gateAll(true), Event{Kind: KindStep, Name: "Edit", Target: "a.go"}, Event{Kind: KindGate, Name: GateScope, OK: Bool(true), Target: "..."}), "the gate is green: enter product"},
 		{"product", state(phase(PhaseProduct)), "prove every AC"},
 		{"product gap", state(phase(PhaseProduct), verdict("AC-2", StatusFailed, 0), Event{Kind: KindLoopBack, Phase: PhaseProduct, From: "product-reviewer", To: "W1"}), "AC-2 is FAILED: send its proof to the owning lane (product round 2 of 2)"},
+		{"product gap, recorded twice", state(phase(PhaseProduct), verdict("AC-2", StatusFailed, 1),
+			Event{Kind: KindLoopBack, Phase: PhaseProduct, From: "product-reviewer", To: "W1", Round: 1},
+			Event{Kind: KindLoopBack, Phase: PhaseProduct, From: "lead", To: "W1", Round: 1}),
+			"AC-2 is FAILED: send its proof to the owning lane (product round 2 of 2)"},
 		{"product pr", state(phase(PhaseProduct), Event{Kind: KindPR, Ref: "u"}), "the PR is open: enter reflect"},
 		{"product pr asks", state(ask("pr"), phase(PhaseProduct), Event{Kind: KindPR, Ref: "u"}), "enter reflect (checkpoint"},
 		{"reflect", state(phase(PhaseReflect)), "loops run end --outcome done"},
@@ -246,5 +250,55 @@ func TestBriefTrimsLists(t *testing.T) {
 func TestLaneName(t *testing.T) {
 	if laneName(Lane{Agent: "a", Role: "r", Label: "L"}) != "L" || laneName(Lane{Agent: "a", Role: "r"}) != "r" || laneName(Lane{Agent: "a"}) != "a" {
 		t.Fatal("laneName fallbacks")
+	}
+}
+
+func TestProductRounds(t *testing.T) {
+	lb := func(p Phase, from, to string, round int) Event {
+		return Event{Kind: KindLoopBack, Phase: p, From: from, To: to, Round: round}
+	}
+	cases := []struct {
+		name string
+		s    State
+		want int
+	}{
+		{"none", state(), 0},
+		{"one", state(lb(PhaseProduct, "product-reviewer", "W1", 1)), 1},
+		{"same round twice", state(lb(PhaseProduct, "product-reviewer", "W1", 1), lb(PhaseProduct, "lead", "W1", 1)), 1},
+		{"two lanes one round", state(lb(PhaseProduct, "product-reviewer", "W1", 1), lb(PhaseProduct, "product-reviewer", "W2", 1)), 1},
+		{"two rounds", state(lb(PhaseProduct, "product-reviewer", "W1", 1), lb(PhaseProduct, "product-reviewer", "W1", 2)), 2},
+		{"qa ignored", state(lb(PhaseQA, "qa-verifier", "W1", 1), lb(PhaseProduct, "product-reviewer", "W1", 1)), 1},
+	}
+	for _, c := range cases {
+		if got := ProductRounds(c.s); got != c.want {
+			t.Errorf("%s: ProductRounds = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+func TestHasLoopBack(t *testing.T) {
+	evs := []Event{
+		{Kind: KindPhase, Phase: PhaseProduct},
+		{Kind: KindLoopBack, From: "product-reviewer", To: "W1", Phase: PhaseProduct, Round: 1, Note: "AC-2 gap"},
+	}
+	cases := []struct {
+		name, from, to string
+		p              Phase
+		round          int
+		want           bool
+	}{
+		{"same key", "product-reviewer", "W1", PhaseProduct, 1, true},
+		{"other from", "lead", "W1", PhaseProduct, 1, false},
+		{"other to", "product-reviewer", "W2", PhaseProduct, 1, false},
+		{"other phase", "product-reviewer", "W1", PhaseQA, 1, false},
+		{"other round", "product-reviewer", "W1", PhaseProduct, 2, false},
+	}
+	for _, c := range cases {
+		if got := HasLoopBack(evs, c.from, c.to, c.p, c.round); got != c.want {
+			t.Errorf("%s: HasLoopBack = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if HasLoopBack(nil, "a", "b", PhaseProduct, 1) {
+		t.Error("empty log has no loop-back")
 	}
 }
