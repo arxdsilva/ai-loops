@@ -35,11 +35,11 @@ curl -fsSL https://raw.githubusercontent.com/arxdsilva/ai-loops/main/install.sh 
 That installs `loops` into `~/.local/bin` and places the platform's files. With Node 18+ you can use npm instead, for any platform:
 
 ```sh
-npx ai-loops                         # Claude Code: claude plugin marketplace add + claude plugin install
+npx ai-loops                         # Claude Code: claude plugin marketplace add/update + plugin install/update
 npx ai-loops --target <platform>     # copilot, codex, cursor, gemini, opencode, amp, windsurf, cline, antigravity
 ```
 
-`npx ai-loops` downloads the release binary matching its own version and checks it against `checksums.txt`, like `install.sh`; `--scope`, `--force` and `--bin-dir` work the same. `npx ai-loops bin [--bin-dir dir]` installs only the binary (the Claude plugin-directory package needs it, since it downloads nothing). Any other arguments run that `loops` command (`npx ai-loops report`). Tiers: A resumable subagents, B subagents without resume, C generic subagents, D solo mode ([specs/PLATFORMS.md](../specs/PLATFORMS.md) §4).
+Rerun `npx ai-loops` to upgrade: for Claude Code it refreshes the marketplace and updates the installed plugin (restart Claude Code to load it). `npx ai-loops` downloads the release binary matching its own version and checks it against `checksums.txt`, like `install.sh`; `--scope`, `--force` and `--bin-dir` work the same. `npx ai-loops bin [--bin-dir dir]` installs only the binary (the Claude plugin-directory package needs it, since it downloads nothing). Any other arguments run that `loops` command (`npx ai-loops report`). Tiers: A resumable subagents, B subagents without resume, C generic subagents, D solo mode ([specs/PLATFORMS.md](../specs/PLATFORMS.md) §4).
 
 ### Claude Code (tier A)
 ```sh

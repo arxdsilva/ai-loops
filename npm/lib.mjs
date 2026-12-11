@@ -69,10 +69,15 @@ export function plan(opts) {
   const { target, scope, force } = opts;
   switch (target) {
     case 'claude':
+      // `marketplace add` and `plugin install` both succeed without changes
+      // when loops is already set up, so a rerun refreshes the catalog and
+      // updates the plugin explicitly (a no-op on a fresh install).
       return [
         { run: ['claude', 'plugin', 'marketplace', 'add', REPO], fallback: ['claude', 'plugin', 'marketplace', 'update', MARKETPLACE] },
+        { run: ['claude', 'plugin', 'marketplace', 'update', MARKETPLACE] },
         { run: ['claude', 'plugin', 'install', PLUGIN, '--scope', scope || 'user'] },
-        { note: 'Done. In your repository run /loops:init, then /loops:work <ticket>.' },
+        { run: ['claude', 'plugin', 'update', PLUGIN, '--scope', scope || 'user'] },
+        { note: 'Done. Restart Claude Code if it is running, then in your repository run /loops:init and /loops:work <ticket>.' },
       ];
     case 'copilot':
       return [

@@ -38,7 +38,7 @@ Then, in your repository:
 
 That's it. Nothing else to install: the plugin downloads one checksummed `loops` binary on first use. You need `gh` or `glab` for tickets and PRs.
 
-`npx ai-loops` also takes `--scope user|project|local` (default `user`) and `--force`. `npx ai-loops bin` installs only the `loops` binary into `~/.local/bin`, and `npx ai-loops <command>` runs any `loops` command, such as `npx ai-loops report`.
+Rerun `npx ai-loops` to upgrade an existing install. It also takes `--scope user|project|local` (default `user`) and `--force`. `npx ai-loops bin` installs only the `loops` binary into `~/.local/bin`, and `npx ai-loops <command>` runs any `loops` command, such as `npx ai-loops report`.
 
 <details>
 <summary><b>Without npx: Copilot, Codex, Cursor, Gemini CLI, OpenCode, Amp, Windsurf, Cline, Google Antigravity</b></summary>

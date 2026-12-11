@@ -39,8 +39,18 @@ test('claude plan adds the marketplace (or updates it) and installs the plugin',
   const steps = plan({ target: 'claude', scope: '', force: false });
   assert.deepEqual(steps[0].run, ['claude', 'plugin', 'marketplace', 'add', 'arxdsilva/ai-loops']);
   assert.deepEqual(steps[0].fallback, ['claude', 'plugin', 'marketplace', 'update', 'ai-loops']);
-  assert.deepEqual(steps[1].run, ['claude', 'plugin', 'install', 'loops@ai-loops', '--scope', 'user']);
-  assert.deepEqual(plan({ target: 'claude', scope: 'project' })[1].run.slice(-1), ['project']);
+  assert.deepEqual(steps[2].run, ['claude', 'plugin', 'install', 'loops@ai-loops', '--scope', 'user']);
+});
+
+test('claude plan upgrades an existing install: refreshes the catalog, then updates the plugin', () => {
+  const steps = plan({ target: 'claude', scope: '', force: false });
+  const runs = steps.filter(s => s.run).map(s => s.run.slice(1, 3).join(' '));
+  assert.deepEqual(runs, ['plugin marketplace', 'plugin marketplace', 'plugin install', 'plugin update']);
+  assert.deepEqual(steps[1].run, ['claude', 'plugin', 'marketplace', 'update', 'ai-loops']);
+  assert.deepEqual(steps[3].run, ['claude', 'plugin', 'update', 'loops@ai-loops', '--scope', 'user']);
+  const project = plan({ target: 'claude', scope: 'project' });
+  assert.deepEqual(project[2].run.slice(-1), ['project']);
+  assert.deepEqual(project[3].run.slice(-1), ['project']);
 });
 
 test('installer platforms download the binary then run loops install', () => {
