@@ -176,7 +176,7 @@ The `product-reviewer` does the following, in order. It starts as soon as every 
    - downstream failure, where it can be simulated.
 3. Saves each check as `proofs/AC-<n>[-<case>].md` (`templates/PROOF.md`): the command, the trimmed output, and log excerpts. Records `loops run event --kind proof --name AC-<n> --ref proofs/...`.
 4. Records `loops run verdict --name AC-<n> --status VERIFIED|FAILED`.
-5. On FAILED: records a loopback to the owning role and gives the lead the proof that shows the gap. The run returns to `implement` (`MaxProductRounds` = 2, then the lead decides, §2.7).
+5. On FAILED: records a loopback to the owning role, with `--round` set to the product round the lead passes as `Round: <N>`, and gives the lead the proof that shows the gap. The run returns to `implement` (`MaxProductRounds` = 2, then the lead decides, §2.7).
 6. When every AC is VERIFIED:
    1. Runs `loops report`.
    2. Writes `pr.md` (`templates/PR_BODY.md`, at most ~40 lines plus `<details>` proof blocks).
@@ -451,7 +451,7 @@ The CLI commands that write these events:
 - `loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--clarify-research] [--short] [--keep s,…] [--skip s,…] [--reason r]`, `loops run triage --recheck --files N [--touches …] [--short]`, `loops run triage --full`: records the tier and the skipped steps (§2.8) and prints them, with a `rules:` line from the rules cache and a `short:` line (`on`, `still short` after a recheck, `not for this run: <reason>`, or `offer` on a small task unless config `"short"` is `"never"`). Exit 2 on a bad flag, an unknown kind, touch or step (`gate` is never a step), or `--keep`/`--skip` without `--reason`.
 - `loops run step <step>`: prints `skip` when the run skips that step, else `run`. Writes nothing.
 - `loops run event --kind K [--name --target --from --to --status --ok --round --wave --role --agent --model --ref --note --phase --ms]`
-- `loops run loopback --from R --to A --round N [--note] [--phase]`: records one loop-back (`--phase` defaults to the current phase). Idempotent: when the run already holds a loop-back with the same from, to, phase and round, it records nothing and exits 0; the note is not compared. The product phase counts distinct rounds toward `MaxProductRounds`.
+- `loops run loopback --from R --to A --round N [--note] [--phase]`: records one loop-back (`--phase` defaults to the current phase). Idempotent when `--round` is given: if the run already holds a loop-back with the same from, to, phase and round, it records nothing and exits 0; the note is not compared. A call without `--round` always records. The product phase counts distinct rounds toward `MaxProductRounds`.
 - `loops run verdict --name X --status S [--round N] [--ref f] [--agent A] [--role R]`
 - `loops run ingest <qa file> [--json]`: records a QA file's results, written from the templates: `qa/<agent-id>.r<N>.md` gives a `verdict` per claim and, on a FAILED verdict, a `loopback` from `qa-verifier`; `qa/quality.r<N>.md` and `qa/security.r<N>.md` give a FAILED verdict per finding (`quality:Q<n>`, blocking `security:S<n>`) and a `loopback` per owning lane, or one `quality`/`security` VERIFIED verdict. Idempotent; prints one summary line. Exit 2 on a file it cannot read as a QA file.
 - `loops run label --agent <id> --name <plan id> --role R --wave N [--model M]`

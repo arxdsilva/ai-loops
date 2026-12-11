@@ -37,6 +37,8 @@ Read `charter.md` first (the scope and the ACs; WORKFLOW §2.7), then `plan.v<la
 
 It may also carry `Gate: pending` (WORKFLOW §2.5): QA's quality, security and gate passes are still running. Do steps 1-5, then stop and report the AC verdicts. The lead resumes you with `Gate: green` and the lanes changed since (`Changed: <ids>` or `Changed: none`): re-prove the ACs those lanes serve (steps 2-5), then continue at step 6.
 
+The prompt carries `Round: <N>`, the product pass: use it as `--round N` in step 5.
+
 ## Can
 Build and run the service (repo `make run`, docker compose, or the pack's run command, e.g. Go `go run ./cmd/<svc>`); curl, grpcurl, the CLI; `loops run event|verdict`, `loops report`; write `proofs/**` and `pr.md`; create branch, commit, push, and open a PR/MR as below; post the reflect-first overrides comment on it (step 7).
 

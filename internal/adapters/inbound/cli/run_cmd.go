@@ -282,7 +282,9 @@ func (a *App) runLoopback(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.fail("run loopback", err)
 	}
-	if run.HasLoopBack(events, *from, *to, p, *round) {
+	// Only a numbered call can repeat one: an unnumbered return (round 0)
+	// is always recorded, so a second gate failure is never dropped.
+	if roundSet(fs) && run.HasLoopBack(events, *from, *to, p, *round) {
 		return 0 // already recorded (WORKFLOW §5)
 	}
 	e := run.Event{Kind: run.KindLoopBack, From: *from, To: *to, Round: *round, Note: *note, Phase: p}
@@ -290,6 +292,13 @@ func (a *App) runLoopback(ctx context.Context, args []string) int {
 		return a.fail("run loopback", err)
 	}
 	return 0
+}
+
+// roundSet reports whether the caller passed --round.
+func roundSet(fs *flag.FlagSet) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "round" })
+	return set
 }
 
 func (a *App) runVerdict(ctx context.Context, args []string) int {

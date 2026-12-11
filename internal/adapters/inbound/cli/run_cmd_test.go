@@ -234,6 +234,21 @@ func TestRunLoopbackIdempotent(t *testing.T) {
 			t.Fatalf("%v: %d loop-backs, want %d (%q)", args, loopBacks(), want, e.err)
 		}
 	}
+	// Without --round, every call records: a gate that fails the same lane
+	// twice must leave two loop-backs.
+	gate := []string{"run", "loopback", "--from", "gate", "--to", "W1-x", "--phase", "qa"}
+	for i := 0; i < 2; i++ {
+		want++
+		if e.do(gate...) != 0 || loopBacks() != want {
+			t.Fatalf("unnumbered call %d: %d loop-backs, want %d (%q)", i+1, loopBacks(), want, e.err)
+		}
+	}
+	// An explicit --round 0 is numbered, so its repeat is skipped.
+	numbered := []string{"run", "loopback", "--from", "gate", "--to", "W3-z", "--phase", "qa", "--round", "0"}
+	want++
+	if e.do(numbered...) != 0 || e.do(numbered...) != 0 || loopBacks() != want {
+		t.Fatalf("explicit round 0: %d loop-backs, want %d (%q)", loopBacks(), want, e.err)
+	}
 }
 
 func TestRunEndAbandoned(t *testing.T) {
