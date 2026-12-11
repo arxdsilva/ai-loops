@@ -206,7 +206,7 @@ func PhaseRefusal(s State, to Phase) string {
 
 func nextProduct(s State, open []VerdictInfo) string {
 	if len(open) > 0 {
-		return fmt.Sprintf("%s is %s: send its proof to the owning lane (product round %d of %d)", open[0].Name, open[0].Status, productRounds(s)+1, MaxProductRounds)
+		return fmt.Sprintf("%s is %s: send its proof to the owning lane (product round %d of %d)", open[0].Name, open[0].Status, ProductRounds(s)+1, MaxProductRounds)
 	}
 	if s.PR != "" && reflectFirst(s) && visited(s, PhaseReflect) {
 		return "the PR is open and reflect ran: loops run end --outcome done" + gateSuffix(s, PhaseProduct)
@@ -332,14 +332,28 @@ func visited(s State, p Phase) bool {
 	return false
 }
 
-func productRounds(s State) int {
-	n := 0
+// ProductRounds is the number of product rounds that sent work back: the
+// distinct rounds among product-phase loop-backs, so a loop-back recorded
+// twice, or one round failing several lanes, counts once.
+func ProductRounds(s State) int {
+	rounds := map[int]bool{}
 	for _, lb := range s.LoopBacks {
 		if lb.Phase == PhaseProduct {
-			n++
+			rounds[lb.Round] = true
 		}
 	}
-	return n
+	return len(rounds)
+}
+
+// HasLoopBack reports whether evs already hold a loop-back with this from,
+// to, phase and round. The note is not compared (WORKFLOW §5).
+func HasLoopBack(evs []Event, from, to string, p Phase, round int) bool {
+	for _, e := range evs {
+		if e.Kind == KindLoopBack && e.From == from && e.To == to && e.Phase == p && e.Round == round {
+			return true
+		}
+	}
+	return false
 }
 
 // gateSuffix is the checkpoint suffix for leaving phase p.

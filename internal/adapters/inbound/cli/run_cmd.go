@@ -278,6 +278,13 @@ func (a *App) runLoopback(ctx context.Context, args []string) int {
 	} else if p.Index() < 0 {
 		return a.usageErr(fmt.Sprintf("run loopback: unknown phase %q", *phase))
 	}
+	events, err := a.Tracker.Events(ctx, "")
+	if err != nil {
+		return a.fail("run loopback", err)
+	}
+	if run.HasLoopBack(events, *from, *to, p, *round) {
+		return 0 // already recorded (WORKFLOW §5)
+	}
 	e := run.Event{Kind: run.KindLoopBack, From: *from, To: *to, Round: *round, Note: *note, Phase: p}
 	if err := a.Tracker.Record(ctx, e); err != nil {
 		return a.fail("run loopback", err)
