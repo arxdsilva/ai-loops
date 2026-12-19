@@ -282,6 +282,20 @@ Each scenario gets a fresh git repo in your temp directory: the fixture is commi
 
 **Limits.** The log records the file of an Edit or Write call, but only the command of a Bash call, so `scope` and `test-first` can't see files written through Bash. An assertion that needs an edit and sees none fails. Model runs vary: treat one failure as a reason to read the run (`--keep`, then `loops report` in the sandbox), not as proof. How to add a scenario: [`evals/README.md`](../evals/README.md).
 
+## Private advisories
+
+`/loops:backlog-advisory` works the repository's unpublished GitHub security advisories (state `triage` or `draft`) with the same lane model as backlog mode. The rules are in `specs/BACKLOG-ADVISORY.md`; this section says what to expect.
+
+**Advisory work always happens in the advisory's temporary private fork, never in a branch of your repository.** Each lane creates that fork on GitHub if it is missing, clones it, works there and opens the pull request inside it. Nothing is created in your checkout.
+
+- **Setup.** `loops backlog --source advisories init --human <login>` then `sync`. `sync` reads the advisories and each verdict file, and prints the queue and a skip list. An empty list means "none visible to this login". Advisories with `FIXED`, `INVALID`, duplicate or unreadable verdicts are on the skip list and are never worked; for an unreadable one, the list says what to correct in its file.
+- **Verdict files.** Written before the run by you or another tool, at `.loops/advisories/verify/<GHSA>.md` (or under `--triage-dir`). Fields: `Verdict` (required; `NOT-FIXED`, `PARTIAL`, `FIXED`, `INVALID` or `DUPLICATE-OF <GHSA>`), `DUPLICATE-OF`, `Fix brief` and `Vectors`. A file whose content cannot be understood goes on the skip list and is never worked; one that cannot be opened stops the sync.
+- **Lanes.** `loops backlog --source advisories work` runs one lane: a clone of the advisory's private fork, on the branch `loops/hardening-<n>-<k>`, and an agent that writes one failing test per vector before the fix. The lane's environment drops GitHub and GitLab tokens and git transports, and its default agent denies web and MCP tools.
+- **Outcome.** Exit 0 means done: the lane's commits are pushed to the private fork and the pull request is open inside it. Exit 1 means failed, handed over or errored. The output and `.loops/advisories/out/<GHSA>.md` say why, and name the clone when commits were not pushed. If the fork cannot be created or is not private, no lane starts, and the hand-off says what to do: for an advisory in `triage`, usually accept the report as a draft on GitHub, then `finish adv-<n> --status queued`. A hand-off waits for you: `finish adv-<n> --status queued|human|done|skipped` (with `--force` once attempts are spent) records your ruling and changes nothing on GitHub.
+- **Findings.** Lane findings go to `.loops/advisories/findings/<GHSA>.md`, never to issues. Decide yourself which may become public, and when.
+- **Publishing.** The tool does not publish the advisory. Publish it on GitHub yourself, and merge the fork's pull request yourself. A failed publish is not retried by itself; `BACKLOG-ADVISORY §7` "Known limits" gives the two ways forward.
+- **Not a sandbox.** Keeping advisory text private depends on the lanes, the checks and your machine. Read the pull request in the fork before publishing, and use a separate machine for lanes on advisories from unknown reporters.
+
 ## Under the hood
 
 ```

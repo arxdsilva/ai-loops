@@ -9,6 +9,7 @@ Install on Claude Code with `/plugin marketplace add arxdsilva/ai-loops` then `/
 - [Guide](https://raw.githubusercontent.com/arxdsilva/ai-loops/main/docs/GUIDE.md): install on every platform, updating, hooks, languages, parallelism, limits
 - [Comparison](https://raw.githubusercontent.com/arxdsilva/ai-loops/main/docs/COMPARISON.md): loops against GSD Core, Superpowers, oh-my-claudecode, BMAD-METHOD and gstack, with sources, and measured cost per run
 - [Workflow spec](https://raw.githubusercontent.com/arxdsilva/ai-loops/main/specs/WORKFLOW.md): phases, loops, checkpoints and decisions, `loops` CLI commands
+- [Private advisories](https://raw.githubusercontent.com/arxdsilva/ai-loops/main/specs/BACKLOG-ADVISORY.md): backlog lanes over unpublished GitHub security advisories, each working only in the advisory's temporary private fork
 - [Roles](https://raw.githubusercontent.com/arxdsilva/ai-loops/main/ROLES.md): the 32 agent roles and who verifies whom
 - [Platforms](https://raw.githubusercontent.com/arxdsilva/ai-loops/main/specs/PLATFORMS.md): support tiers for each agent tool
 

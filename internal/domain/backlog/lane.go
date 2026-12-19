@@ -122,3 +122,41 @@ func FollowUps(md string) []string {
 	}
 	return out
 }
+
+// AdvisoryOutcome reads how a private lane ended (BACKLOG-ADVISORY §3): done
+// with a commit on its branch is a Branch; a needs-human decision or a pr
+// event hands the advisory to the human (a private lane has no pull request
+// to open); a run not done, or done without a commit, fails.
+func (l LaneRun) AdvisoryOutcome(agentErr, branch string, work BranchWork) Outcome {
+	o := Outcome{RunDir: l.Dir}
+	if l.Dir == "" || len(l.Events) == 0 {
+		o.Reason = join("no loops run started", agentErr)
+		return o
+	}
+	st := run.Fold(l.Events)
+	var last *run.DecisionInfo
+	if n := len(st.Decisions); n > 0 {
+		last = &st.Decisions[n-1]
+	}
+	switch {
+	case last != nil && last.Topic == NeedsHumanTopic:
+		o.NeedsHuman = true
+		o.Reason = "needs-human: " + last.Note
+	case st.PR != "":
+		o.NeedsHuman = true
+		o.Reason = "the run recorded a pr event, but a private lane has no pull request to open"
+	case !st.Ended:
+		o.Reason = join("the agent stopped before ending its run (phase "+string(st.Phase)+")", agentErr)
+	case st.Outcome != "done":
+		o.Reason = "the run ended " + st.Outcome
+	case len(work.Commits) == 0:
+		o.Reason = "the run ended done without a commit on the branch"
+	default:
+		o.Branch = branch
+		return o
+	}
+	if last != nil && !o.NeedsHuman {
+		o.Reason += "; last decision: " + last.Topic + ": " + last.Note
+	}
+	return o
+}

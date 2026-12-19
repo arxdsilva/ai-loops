@@ -2,6 +2,8 @@
 
 Backlog mode runs loops over every eligible open issue of a repository until none is left. Several **lanes** run at once on one machine. Each lane is one full `/loops:work` run in its own git worktree. One **supervisor** agent fills the lanes, reacts when a lane ends, and hands to a human whatever the lanes can't finish. Findings a lane makes outside its ticket's scope become new issues, assigned to that human. The supervisor never works them itself.
 
+Unpublished GitHub security advisories have their own mode, whose lanes work only in the advisory's temporary private fork, with no issues or pull requests on the base repository: `specs/BACKLOG-ADVISORY.md`. What that spec does not mention works as this spec says.
+
 The supervisor is the skill `loops:backlog`. Its state, claims, worktrees, lane launch and findings live in the `loops backlog` commands (§8), so a restarted or compacted supervisor picks up from the state file rather than from memory.
 
 ## 1. Pieces

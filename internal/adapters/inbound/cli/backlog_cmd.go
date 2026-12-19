@@ -43,26 +43,36 @@ type BacklogEnv struct {
 
 const backlogUsage = "usage: loops backlog init|sync|status|watch|work|run|finish|file|clean … (specs/BACKLOG.md §8)"
 
-// cmdBacklog implements `loops backlog <sub>`.
+// cmdBacklog implements `loops backlog [--source issues|advisories] <sub>`.
 func (a *App) cmdBacklog(ctx context.Context, args []string) int {
+	if a.env(advisoryLaneEnv) != "" {
+		return a.refuseInLane()
+	}
+	if src, rest, found, ok := cutSource(args); found {
+		switch {
+		case !ok:
+			return a.usageErr("loops backlog: --source takes issues or advisories")
+		case src == "advisories":
+			return a.cmdAdvisories(ctx, rest)
+		case src != "issues":
+			return a.usageErr(fmt.Sprintf("loops backlog: unknown --source %q: issues or advisories", src))
+		default:
+			args = rest
+		}
+	}
 	if len(args) == 0 || a.Backlog == nil {
 		return a.usageErr(backlogUsage)
+	}
+	if a.misplacedSource(args[0], args[1:]) {
+		return 2
 	}
 	env := a.Backlog(ctx, func(format string, v ...any) {
 		fmt.Fprintf(a.Err, "loops backlog: warning: "+format+"\n", v...)
 	})
 	sub, rest := args[0], args[1:]
 	if sub == "work" || sub == "run" {
-		// A stopped lane (Ctrl-C, a harness stopping the task, a closed
-		// terminal) stops its agent and records the attempt instead of
-		// orphaning the agent, which runs in its own process group. SIGHUP
-		// stays ignored under nohup.
-		sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
-		if !signal.Ignored(syscall.SIGHUP) {
-			sigs = append(sigs, syscall.SIGHUP)
-		}
 		var stop context.CancelFunc
-		ctx, stop = signal.NotifyContext(ctx, sigs...)
+		ctx, stop = withLaneSignals(ctx)
 		defer stop()
 	}
 	switch sub {
@@ -89,6 +99,18 @@ func (a *App) cmdBacklog(ctx context.Context, args []string) int {
 		return a.backlogClean(ctx, env.Svc, rest)
 	}
 	return a.usageErr(backlogUsage)
+}
+
+// withLaneSignals makes a stopped lane (Ctrl-C, a harness stopping the task,
+// a closed terminal) stop its agent and record the attempt instead of
+// orphaning the agent, which runs in its own process group. SIGHUP stays
+// ignored under nohup.
+func withLaneSignals(ctx context.Context) (context.Context, context.CancelFunc) {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return signal.NotifyContext(ctx, sigs...)
 }
 
 func (a *App) printJSON(v any) int {

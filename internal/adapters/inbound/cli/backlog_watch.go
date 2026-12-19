@@ -71,7 +71,18 @@ func renderBoard(b backlog.Board, now time.Time, color bool) string {
 	w := func(format string, v ...any) { fmt.Fprintf(&sb, format, v...); sb.WriteByte('\n') }
 	set := b.Settings
 
-	head := paint(color, ansiBold, "backlog "+set.Repo)
+	adv := set.Advisories != nil
+	ref := func(it backlog.Item) string {
+		if adv {
+			return backlog.AdvisoryRef(it.Number)
+		}
+		return "#" + strconv.Itoa(it.Number)
+	}
+	kind := "backlog "
+	if adv {
+		kind = "advisories "
+	}
+	head := paint(color, ansiBold, kind+set.Repo)
 	if set.Base != "" {
 		head += " · base " + set.Base
 	}
@@ -99,21 +110,21 @@ func renderBoard(b backlog.Board, now time.Time, color bool) string {
 		w("%s", paint(color, ansiDim, "no lanes running"))
 	}
 	for _, l := range b.Running {
-		boardLane(w, l, set, now, color)
+		boardLane(w, l, set, now, color, ref)
 	}
 
 	if len(b.Next) > 0 {
 		w("")
 		w("%s", paint(color, ansiDim, fmt.Sprintf("next (%d queued)", b.Counts[backlog.Queued])))
 		for _, it := range b.Next {
-			w("  #%-5d P%-2s %s", it.Number, prio(it.Priority), truncRunes(it.Title, 70))
+			w("  %-6s P%-2s %s", ref(it), prio(it.Priority), truncRunes(it.Title, 70))
 		}
 	}
 	if len(b.Recent) > 0 {
 		w("")
 		w("%s", paint(color, ansiDim, "recent"))
 		for _, it := range b.Recent {
-			w("  %s #%-5d %s", outcomeMark(it.Status, color), it.Number, recentText(it))
+			w("  %s %-6s %s", outcomeMark(it.Status, color), ref(it), recentText(it))
 		}
 	}
 	return sb.String()
@@ -140,13 +151,13 @@ func countsLine(b backlog.Board, color bool) string {
 
 // boardLane writes a running lane: its issue, then its run's phase strip
 // and counters, then its newest step (or why it has none).
-func boardLane(w func(string, ...any), l backlog.LaneView, set backlog.Settings, now time.Time, color bool) {
+func boardLane(w func(string, ...any), l backlog.LaneView, set backlog.Settings, now time.Time, color bool, ref func(backlog.Item) string) {
 	it := l.Item
 	took := ""
 	if !it.Started.IsZero() {
 		took = " · " + ago(now.Sub(it.Started))
 	}
-	w("%s #%d %s  %s", paint(color, ansiYellow, "▶"), it.Number, truncRunes(it.Title, 60),
+	w("%s %s %s  %s", paint(color, ansiYellow, "▶"), ref(it), truncRunes(it.Title, 60),
 		paint(color, ansiDim, fmt.Sprintf("attempt %d/%d%s", it.Attempts, set.Attempts, took)))
 	if !l.Alive {
 		w("    %s", paint(color, ansiRed, "lane process gone: the next loops backlog sync records it"))
@@ -221,6 +232,8 @@ func recentText(it backlog.Item) string {
 	switch {
 	case it.Status == backlog.Done && it.PR != "":
 		return s + "  " + it.PR
+	case it.Advisory != nil && it.Status == backlog.Human && it.Worktree != "":
+		return s + "  (human: " + truncRunes(it.Note, 60) + "; clone " + it.Worktree + ")"
 	case it.Note != "":
 		return s + "  (" + string(it.Status) + ": " + truncRunes(it.Note, 60) + ")"
 	}

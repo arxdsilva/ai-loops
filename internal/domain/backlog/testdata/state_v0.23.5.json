@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "settings": {
+    "repo": "acme/widgets",
+    "human": "alice",
+    "base": "main",
+    "lanes": 2,
+    "max_agents": 4,
+    "attempts": 2,
+    "max_prs": 5,
+    "timeout": "4h0m0s",
+    "labels": ["bug"],
+    "worktrees": "/tmp/wt",
+    "finding_label": "loops-finding",
+    "human_label": "loops-needs-human",
+    "claim_label": "loops-wip"
+  },
+  "items": [
+    {
+      "number": 12,
+      "title": "Crash on empty input",
+      "url": "https://github.com/acme/widgets/issues/12",
+      "priority": 1,
+      "status": "done",
+      "attempts": 1,
+      "worktree": "/tmp/wt/12-1",
+      "lanes": 1,
+      "run_dir": "/tmp/wt/12-1/.loops/runs/r1",
+      "pr": "https://github.com/acme/widgets/pull/40",
+      "lane_prs": [{"url": "https://github.com/acme/widgets/pull/40", "at": "2026-01-02T03:04:05Z"}],
+      "started": "2026-01-02T01:00:00Z",
+      "updated": "2026-01-02T03:04:05Z"
+    },
+    {
+      "number": 15,
+      "title": "Slow query",
+      "url": "https://github.com/acme/widgets/issues/15",
+      "priority": 10,
+      "status": "queued",
+      "updated": "2026-01-03T00:00:00Z"
+    }
+  ],
+  "findings": [{"key": "a finding", "title": "A finding", "url": "https://github.com/acme/widgets/issues/20", "from": 12}],
+  "synced": "2026-01-03T00:00:00Z"
+}

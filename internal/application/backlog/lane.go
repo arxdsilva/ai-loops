@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,9 +14,6 @@ import (
 // tidyTimeout bounds the bookkeeping after a lane ends (state, labels,
 // hand-off, findings), which runs even when the lane was stopped.
 const tidyTimeout = 2 * time.Minute
-
-// maxBody caps a finding's detail file in an issue body.
-const maxBody = 20000
 
 // LaneResult is how `loops backlog work` ended.
 type LaneResult struct {
@@ -79,18 +75,7 @@ func (s *Service) Work(ctx context.Context, n int) (LaneResult, error) {
 		agentErr = "worktree: " + err.Error()
 	} else {
 		started = true
-		runCtx, cancel := context.WithTimeout(ctx, set.TimeoutDuration())
-		if err := s.agent.Run(runCtx, it.Worktree, Prompt(set, it.Number), s.store.LogPath(it.Number), set, lease); err != nil {
-			switch {
-			case ctx.Err() != nil:
-				agentErr = "lane stopped: " + ctx.Err().Error()
-			case runCtx.Err() != nil:
-				agentErr = "agent stopped after the " + set.Timeout + " timeout"
-			default:
-				agentErr = "agent: " + err.Error()
-			}
-		}
-		cancel()
+		agentErr = s.runAgent(ctx, set, it, Prompt(set, it.Number), lease)
 	}
 	// Record the outcome and tidy the forge even when the lane was stopped.
 	ctx, cancelTidy := context.WithTimeout(context.WithoutCancel(ctx), tidyTimeout)
@@ -166,38 +151,21 @@ func (s *Service) claim(ctx context.Context, n int) (set backlog.Settings, it ba
 				return
 			}
 		}
-		err = s.store.Update(ctx, func(st *backlog.State) error {
+		set, it, lease, err = s.core.claim(ctx, n, func(st *backlog.State) error {
 			// An init turned the cap on, or changed the repo, after the
 			// load: list the PRs again.
 			if st.Settings.PRCap() > 0 && (!listed || st.Settings.Repo != repo) {
 				return errRelist
 			}
-			set = st.Settings
-			pick := n
-			if pick == 0 {
-				q := st.Queue()
-				if len(q) == 0 {
-					return backlog.ErrEmpty
-				}
-				pick = q[0].Number
+			if n == 0 && st.Count(backlog.Queued) == 0 {
+				return backlog.ErrEmpty
 			}
 			// Running lanes count, so parallel claims never pass the cap.
 			if gate = st.Gate(prs, since); gate.Closed() {
 				return errGated
 			}
-			var err error
-			if it, err = st.Claim(pick, func(n, lane int) string { return worktree(set, n, lane) }, s.clock.Now()); err != nil {
-				return err
-			}
-			lease, err = s.store.HoldLane(pick)
-			return err
+			return nil
 		})
-		if err != nil && lease != nil {
-			// The claim was not saved: give back the lane lock taken before
-			// the save failed.
-			lease.Release()
-			lease = nil
-		}
 		if !errors.Is(err, errRelist) {
 			return
 		}
@@ -211,30 +179,6 @@ func (s *Service) edit(ctx context.Context, set backlog.Settings, n int, e Edit)
 	if err := s.forge.Edit(ctx, set.Repo, n, e); err != nil {
 		s.warn("issue %d: %v", n, err)
 	}
-}
-
-// pending turns a lane's findings into pending findings (BACKLOG §5), to be
-// saved with the lane's outcome so a forge failure or a crash before they
-// are filed never loses one. pr is the lane's PR ("" = none).
-func (s *Service) pending(n int, pr string, lane backlog.LaneRun) []backlog.Pending {
-	found := lane.Findings()
-	if len(found) == 0 {
-		return nil
-	}
-	if pr == "" {
-		pr = "no PR"
-	}
-	ps := make([]backlog.Pending, 0, len(found))
-	for _, f := range found {
-		body := fmt.Sprintf("Found by a loops backlog lane while working #%d (%s).\n", n, pr)
-		if f.Ref != "" {
-			if text, ok := s.lanes.ReadRef(lane.Dir, f.Ref); ok {
-				body += "\n" + truncate(text, maxBody) + "\n"
-			}
-		}
-		ps = append(ps, backlog.Pending{Title: f.Title, Body: body, From: n})
-	}
-	return ps
 }
 
 // flush files the pending findings of issue from (0 = every issue). A
@@ -260,13 +204,6 @@ func (s *Service) flush(ctx context.Context, set backlog.Settings, from int) []F
 		}
 	}
 	return out
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "\n\n…(truncated)"
 }
 
 // File files one finding by hand (`loops backlog file`).
@@ -331,43 +268,16 @@ func (s *Service) file(ctx context.Context, set backlog.Settings, title, body st
 // finish`): human hands it off (BACKLOG §6); queued also takes back an
 // earlier hand-off's label and assignee so sync keeps it.
 func (s *Service) Finish(ctx context.Context, n int, status backlog.Status, note string, force bool) (backlog.Item, error) {
-	st, err := s.load(ctx)
-	if err != nil {
-		return backlog.Item{}, err
-	}
-	if status == backlog.Running {
-		return backlog.Item{}, errors.New("only a lane sets running (loops backlog work)")
-	}
-	var it backlog.Item
-	// A ruling and its forge edits have one owner, the issue's lane lock: a
-	// live lane, a hand-off or another ruling holding it refuses this one.
-	var lease Lease
-	err = s.store.Update(ctx, func(st *backlog.State) error {
-		cur, ok := st.Item(n)
-		if !ok {
-			return fmt.Errorf("issue %d is not in the backlog", n)
-		}
-		var err error
-		if lease, err = s.store.HoldLane(n); err != nil {
-			if cur.Status == backlog.Running {
-				return fmt.Errorf("issue %d has a live lane (or a process its agent started); wait for it to end: %w", n, err)
-			}
-			return fmt.Errorf("issue %d is being handed off by another loops process; try again: %w", n, err)
-		}
-		it, err = st.Set(n, status, note, force, s.clock.Now())
-		return err
-	})
-	if lease != nil {
-		defer lease.Release()
-	}
+	set, it, lease, err := s.rule(ctx, n, status, note, force)
 	if err != nil {
 		return it, err
 	}
+	defer lease.Release()
 	switch status {
 	case backlog.Human:
-		s.handoff(ctx, st.Settings, it)
+		s.handoff(ctx, set, it)
 	case backlog.Queued:
-		s.edit(ctx, st.Settings, n, Edit{RemoveLabels: []string{st.Settings.HumanLabel}, RemoveAssignees: []string{st.Settings.Human}})
+		s.edit(ctx, set, n, Edit{RemoveLabels: []string{set.HumanLabel}, RemoveAssignees: []string{set.Human}})
 	}
 	return it, nil
 }
@@ -423,47 +333,9 @@ func orNone(s string) string {
 
 // Clean removes the worktrees of finished lanes: every earlier lane of an
 // issue, and the last one of done and skipped issues (plus failed and human
-// with all). It returns the worktrees removed (or, with
-// dryRun, that would be).
+// with all). It returns the worktrees removed (or, with dryRun, that would
+// be).
 func (s *Service) Clean(ctx context.Context, all, dryRun bool) ([]string, error) {
-	st, err := s.load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	finished := []backlog.Status{backlog.Done, backlog.Skipped}
-	if all {
-		finished = append(finished, backlog.Failed, backlog.Human)
-	}
-	var removed []string
-	for _, it := range st.Items {
-		dirs := slices.Clone(it.Past)
-		if it.Status != backlog.Running && it.Status != backlog.Queued && slices.Contains(finished, it.Status) {
-			dirs = append(dirs, it.Worktree)
-		}
-		for _, d := range dirs {
-			if d == "" || !s.wt.Exists(d) {
-				continue
-			}
-			if !dryRun {
-				if err := s.wt.Remove(ctx, d); err != nil {
-					s.warn("keep %s: %v", d, err)
-					continue
-				}
-			}
-			removed = append(removed, d)
-		}
-	}
-	if dryRun || len(removed) == 0 {
-		return removed, nil
-	}
-	return removed, s.store.Update(ctx, func(st *backlog.State) error {
-		for i := range st.Items {
-			it := &st.Items[i]
-			if slices.Contains(removed, it.Worktree) {
-				it.Worktree = ""
-			}
-			it.Past = slices.DeleteFunc(it.Past, func(d string) bool { return slices.Contains(removed, d) })
-		}
-		return nil
-	})
+	return s.clean(ctx, all, dryRun, checkouts{exists: s.wt.Exists,
+		remove: func(ctx context.Context, _ backlog.Item, dir string) error { return s.wt.Remove(ctx, dir) }})
 }

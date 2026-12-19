@@ -28,3 +28,20 @@ func graceful(cmd *exec.Cmd) (reap func()) {
 		}
 	}
 }
+
+// isolate puts cmd in a session of its own, so it cannot seize the terminal,
+// and returns a reap that kills the whole group. Cancelling kills the group.
+func isolate(cmd *exec.Cmd) (reap func()) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
+		}
+		return nil
+	}
+	return func() {
+		if cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	}
+}

@@ -25,7 +25,7 @@ Read: `ticket.md`, `research/memory.md`, the project root.
 WebSearch, WebFetch, read the repo, memory query on the active store (narrow, filtered; WORKFLOW §7, §2.0 step 3). Write `<Run dir>/research/web.md`.
 
 ## Cannot
-Edit any repo file. Write anywhere except `research/web.md`. Judge the design (the planner does).
+Edit any repo file. Write anywhere except `research/web.md`. Judge the design (the planner does). In a private advisory lane (`Private lane: yes`, BACKLOG-ADVISORY §4) the lead skips this role: the default lane has no web tools. If you are run there anyway, put no advisory id, title, vector or code in any search or fetch query.
 
 Project rules win: when you follow a project rule over a loops rule, record it with `loops run override --rule "<loops rule>" --project "<project rule, file:line>" --note "<what you did>"` (ROLES.md "Project rules first").
 

@@ -19,8 +19,8 @@ func tryLock(f *os.File) bool {
 // The lock dies with the last process holding the file (a child that
 // inherited it holds it too); the file stays (unlinking it would race a new
 // holder).
-func acquire(p string) (*os.File, error) {
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o644)
+func acquire(p string, perm os.FileMode) (*os.File, error) {
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, perm)
 	if err != nil {
 		return nil, err
 	}

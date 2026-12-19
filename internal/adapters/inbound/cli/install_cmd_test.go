@@ -494,7 +494,7 @@ func TestInstallAntigravityIdempotent(t *testing.T) {
 					t.Errorf("run 2 output unexpectedly contains %q:\n%s", bad, got)
 				}
 			}
-			if !strings.Contains(got, "0 written,") || strings.Contains(got, "0 skipped") {
+			if !strings.Contains(got, ": 0 written,") || strings.Contains(got, ", 0 skipped") {
 				t.Errorf("run 2 expected 0 written and all skipped:\n%s", got)
 			}
 			for _, f := range tc.wantFiles(proj, home) {

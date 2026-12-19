@@ -46,6 +46,8 @@ type Item struct {
 	Commented bool      `json:"handoff_commented,omitempty"`
 	Started   time.Time `json:"started,omitzero"`
 	Updated   time.Time `json:"updated,omitzero"`
+	// Advisory is set only on an advisory backlog's items.
+	Advisory *AdvisoryItem `json:"advisory,omitempty"`
 }
 
 // LanePR is a PR a lane opened, and when the state recorded it.
@@ -92,6 +94,10 @@ type State struct {
 	Findings []Finding `json:"findings,omitempty"`
 	Pending  []Pending `json:"pending_findings,omitempty"`
 	Synced   time.Time `json:"synced,omitzero"`
+	// Numbers maps an advisory's GHSA id to its local number, kept for good
+	// (BACKLOG-ADVISORY §1); Skips is the skip list of the last sync (§2).
+	Numbers map[string]int `json:"numbers,omitempty"`
+	Skips   []Skip         `json:"skips,omitempty"`
 }
 
 // AddPending records findings to file, skipping one already pending from
@@ -247,7 +253,8 @@ func (s *State) Sync(open []Issue, now time.Time) SyncResult {
 	return res
 }
 
-// Queue returns the queued items in lane order: priority, then number.
+// Queue returns the queued items in lane order: priority, then the
+// advisory's created time when both have one, then number.
 func (s *State) Queue() []Item {
 	var q []Item
 	for _, it := range s.Items {
@@ -258,6 +265,9 @@ func (s *State) Queue() []Item {
 	slices.SortFunc(q, func(a, b Item) int {
 		if a.Priority != b.Priority {
 			return a.Priority - b.Priority
+		}
+		if ca, cb := a.created(), b.created(); !ca.IsZero() && !cb.IsZero() && !ca.Equal(cb) {
+			return ca.Compare(cb)
 		}
 		return a.Number - b.Number
 	})
@@ -276,10 +286,10 @@ func (s *State) Claim(n int, dir func(n, lane int) string, now time.Time) (Item,
 	}
 	it, ok := s.Item(n)
 	if !ok {
-		return Item{}, fmt.Errorf("issue %d is not in the backlog (loops backlog sync)", n)
+		return Item{}, fmt.Errorf("%s is not in the backlog (%s)", s.name(n), s.syncHint())
 	}
 	if it.Status != Queued {
-		return Item{}, fmt.Errorf("issue %d is %s, not queued", n, it.Status)
+		return Item{}, fmt.Errorf("%s is %s, not queued", s.name(n), it.Status)
 	}
 	if it.Worktree != "" {
 		it.Past = append(it.Past, it.Worktree)
@@ -288,12 +298,18 @@ func (s *State) Claim(n int, dir func(n, lane int) string, now time.Time) (Item,
 	it.Status, it.Worktree, it.Note = Running, dir(n, it.Lanes), ""
 	it.Attempts++
 	it.Started, it.Updated = now, now
+	if it.Advisory != nil {
+		it.Advisory.Pub = Publication{}
+	}
 	return *it, nil
 }
 
 // Outcome is how a lane ended.
 type Outcome struct {
 	PR string // the PR of a run that ended done ("" = none)
+	// Branch is the branch an advisory lane committed on, in its clone of
+	// the private fork (BACKLOG-ADVISORY §3).
+	Branch string
 	// Opened is a PR the run recorded whatever its end (it may not have
 	// ended): it still counts against the open-PR cap (BACKLOG §7).
 	Opened string
@@ -310,7 +326,7 @@ type Outcome struct {
 func (s *State) Finish(n int, o Outcome, now time.Time) (Status, error) {
 	it, ok := s.Item(n)
 	if !ok {
-		return "", fmt.Errorf("issue %d is not in the backlog", n)
+		return "", fmt.Errorf("%s is not in the backlog", s.name(n))
 	}
 	it.RunDir, it.Updated = o.RunDir, now
 	if pr := cmp.Or(o.PR, o.Opened); pr != "" && !slices.ContainsFunc(it.LanePRs, func(p LanePR) bool { return prKey(p.URL) == prKey(pr) }) {
@@ -319,6 +335,9 @@ func (s *State) Finish(n int, o Outcome, now time.Time) (Status, error) {
 	switch {
 	case o.PR != "":
 		it.Status, it.PR, it.Note = Done, o.PR, ""
+		if it.Advisory != nil && o.Branch != "" {
+			it.Advisory.Pub.Branch = o.Branch
+		}
 	case it.Attempts < s.Settings.Attempts && !o.NeedsHuman:
 		it.Status, it.Note = Queued, o.Reason
 	default:
@@ -348,10 +367,10 @@ func (s *State) Unconfirmed() []Item {
 func (s *State) Set(n int, st Status, note string, force bool, now time.Time) (Item, error) {
 	it, ok := s.Item(n)
 	if !ok {
-		return Item{}, fmt.Errorf("issue %d is not in the backlog", n)
+		return Item{}, fmt.Errorf("%s is not in the backlog", s.name(n))
 	}
 	if st == Queued && it.Attempts >= s.Settings.Attempts && !force {
-		return Item{}, fmt.Errorf("issue %d used %d of %d attempts; pass --force to queue it again", n, it.Attempts, s.Settings.Attempts)
+		return Item{}, fmt.Errorf("%s used %d of %d attempts; pass --force to queue it again", s.name(n), it.Attempts, s.Settings.Attempts)
 	}
 	it.Status, it.Updated = st, now
 	if note != "" {

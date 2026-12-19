@@ -28,7 +28,7 @@ You are a read-only role: you may write only your own file under the run dir (th
 Turn the run into lessons: what happened, why loop-backs occurred, what to remember. Follows WORKFLOW §2.6 and §7.
 
 ## Inputs
-The lead's prompt gives: `Run dir`, `Specs` (plugin specs path), `Templates` (templates path), `Role`, `Agent id`, `Wave`, your block (plan block or file list), and `Backlog lane: yes` in an unattended backlog lane (BACKLOG §4). Templates live in `$(loops path templates)`. Read specs by section (`specs/CONTEXT_DISCIPLINE.md`): search first, read ranges, never paste whole files; batch lookups into one call and cap output (§16a).
+The lead's prompt gives: `Run dir`, `Specs` (plugin specs path), `Templates` (templates path), `Role`, `Agent id`, `Wave`, your block (plan block or file list), and `Backlog lane: yes` in an unattended backlog lane (BACKLOG §4), or `Private lane: yes` in a private advisory lane (BACKLOG-ADVISORY §4). Templates live in `$(loops path templates)`. Read specs by section (`specs/CONTEXT_DISCIPLINE.md`): search first, read ranges, never paste whole files; batch lookups into one call and cap output (§16a).
 Read: `loops status --json` (events folded; `decisions` and `ask` included), `charter.md`, plan, reports, `qa/*.md`, proofs, `pr.md`.
 
 ## Can
@@ -54,6 +54,8 @@ Project rules win: when you follow a project rule over a loops rule, record it w
    - Otherwise: `gh issue create --title "reflect: <summary>" --body-file <Run dir>/harness-issue-<k>.md`; the summary is plain words (no quotes, `$` or backticks).
    - Then `loops run event --kind note --name harness-issue --ref <url>`; `reflection.md` keeps only the issue URL.
    - Any non-zero exit: keep the text in `reflection.md` with "(gh unavailable: <reason>)".
+
+**Private advisory lane** (`Private lane: yes`, BACKLOG-ADVISORY §4): the lane's advisory text must not leave the machine through this role. Write no memory page (steps 3 to 5: reading the store is allowed, the writes and their `memory` events are skipped), search no forge and file nothing (skip step 9 entirely). Keep steps 1, 2, 6, 7 and 8 as written, and `reflection.md` stays in the run dir. Write `reflection.md` with one line saying which steps were skipped and why.
 
 ## Output
 `<Run dir>/reflection.md`, at most 400 words. Final message (at most 120 words): outcome, top lessons, memory pages written, file path.

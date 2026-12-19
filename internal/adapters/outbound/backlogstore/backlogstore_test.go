@@ -108,3 +108,70 @@ func TestLaneLocks(t *testing.T) {
 		t.Fatalf("log path = %s", s.LogPath(4))
 	}
 }
+
+func mode(t *testing.T, p string) os.FileMode {
+	t.Helper()
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatalf("stat %s: %v", p, err)
+	}
+	return fi.Mode().Perm()
+}
+
+func TestNewPrivate(t *testing.T) {
+	root := t.TempDir()
+	s := NewPrivate(root, "advisories-state", "adv")
+	ctx := context.Background()
+	if err := s.Update(ctx, func(st *backlog.State) error {
+		st.Items = append(st.Items, backlog.Item{Number: 1})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".loops", "backlog")); err == nil {
+		t.Fatal("private store wrote into the issue directory")
+	}
+	lease, err := s.HoldLane(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Release()
+	if _, err := s.HoldLane(2); err == nil || !strings.Contains(err.Error(), "adv-2 already has a live lane") {
+		t.Fatalf("held error = %v", err)
+	}
+	logs := filepath.Dir(s.LogPath(2))
+	if !strings.HasSuffix(s.LogPath(2), filepath.Join(".loops", "advisories-state", "logs", "adv-2.log")) {
+		t.Fatalf("log path = %s", s.LogPath(2))
+	}
+	dir := filepath.Join(root, ".loops", "advisories-state")
+	for _, p := range []string{dir, filepath.Join(dir, "lanes"), logs} {
+		if m := mode(t, p); m != 0o700 {
+			t.Errorf("%s mode %o, want 700", p, m)
+		}
+	}
+	for _, p := range []string{filepath.Join(dir, "state.json"), filepath.Join(dir, "state.lock"), filepath.Join(dir, "lanes", "adv-2.lock")} {
+		if m := mode(t, p); m != 0o600 {
+			t.Errorf("%s mode %o, want 600", p, m)
+		}
+	}
+	if !s.LaneHeld(2) || s.LaneHeld(3) {
+		t.Fatal("LaneHeld wrong")
+	}
+}
+
+func TestNewKeepsIssueModes(t *testing.T) {
+	root := t.TempDir()
+	s := New(root)
+	if err := s.Update(context.Background(), func(*backlog.State) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if m := mode(t, filepath.Join(root, ".loops", "backlog", "state.json")); m != 0o644 {
+		t.Fatalf("issue state mode %o, want 644", m)
+	}
+	if _, err := s.HoldLane(7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.HoldLane(7); err == nil || !strings.Contains(err.Error(), "issue 7 already has a live lane") {
+		t.Fatalf("issue error text changed: %v", err)
+	}
+}

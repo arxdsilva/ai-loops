@@ -41,32 +41,42 @@ type laneDone struct {
 // syncs again after Wait, until Max lanes started or ctx ends. ctx ends it:
 // running lanes are stopped and recorded as failed attempts.
 func (s *Service) Run(ctx context.Context, in RunInput) (RunSummary, error) {
+	return s.run(ctx, in, func(ctx context.Context) (int, int, error) {
+		res, err := s.Sync(ctx)
+		return res.Open, res.Queued, err
+	}, s.Work)
+}
+
+// run is Run for any source: sync rebuilds the queue and returns how many
+// items it listed and how many are queued, and work runs one lane on the next
+// queued item.
+func (c *core) run(ctx context.Context, in RunInput, sync func(context.Context) (listed, queued int, err error), work func(context.Context, int) (LaneResult, error)) (RunSummary, error) {
 	out := in.Out
 	if out == nil {
 		out = io.Discard
 	}
 	var sum RunSummary
 	for {
-		res, err := s.Sync(ctx)
+		listed, queued, err := sync(ctx)
 		if err != nil {
 			return sum, err
 		}
-		fmt.Fprintf(out, "sync: %d open, %d queued\n", res.Open, res.Queued)
+		fmt.Fprintf(out, "sync: %d %s, %d queued\n", listed, c.src.listed, queued)
 		if (in.Max > 0 && sum.Started >= in.Max) || ctx.Err() != nil {
 			return sum, ctx.Err()
 		}
-		if res.Queued == 0 {
+		if queued == 0 {
 			if in.Wait <= 0 {
 				return sum, nil
 			}
 			fmt.Fprintf(out, "idle: nothing queued; checking again in %s\n", in.Wait)
-			if err := s.clock.Sleep(ctx, in.Wait); err != nil {
+			if err := c.clock.Sleep(ctx, in.Wait); err != nil {
 				return sum, err
 			}
 			continue
 		}
 		sum.Gated = false
-		d, err := s.drain(ctx, in.Max, out, &sum)
+		d, err := c.drain(ctx, in.Max, out, &sum, work)
 		if err != nil {
 			return sum, err
 		}
@@ -79,18 +89,18 @@ func (s *Service) Run(ctx context.Context, in RunInput) (RunSummary, error) {
 				return sum, nil
 			}
 			fmt.Fprintf(out, "paused: %d of %d lane PRs open (--max-prs); checking again in %s\n", sum.Gate.Open, sum.Gate.Cap, in.Wait)
-			if err := s.clock.Sleep(ctx, in.Wait); err != nil {
+			if err := c.clock.Sleep(ctx, in.Wait); err != nil {
 				return sum, err
 			}
 		case d.ran == 0 && d.failed > 0:
-			return sum, errors.New("issues are queued but no lane could start (see the errors above)")
+			return sum, errors.New(c.src.items + " are queued but no lane could start (see the errors above)")
 		case d.ran == 0:
 			// Another process claimed what the sync saw queued.
 			if in.Wait <= 0 {
 				return sum, nil
 			}
 			fmt.Fprintf(out, "idle: nothing left to claim; checking again in %s\n", in.Wait)
-			if err := s.clock.Sleep(ctx, in.Wait); err != nil {
+			if err := c.clock.Sleep(ctx, in.Wait); err != nil {
 				return sum, err
 			}
 		}
@@ -102,9 +112,9 @@ func (s *Service) Run(ctx context.Context, in RunInput) (RunSummary, error) {
 // claiming one. Neither with nothing gated means the queue ran out.
 type drained struct{ ran, failed int }
 
-// drain runs lanes until no issue is left to claim or Max is reached.
-func (s *Service) drain(ctx context.Context, maxLanes int, out io.Writer, sum *RunSummary) (drained, error) {
-	st, err := s.load(ctx)
+// drain runs lanes until no item is left to claim or Max is reached.
+func (c *core) drain(ctx context.Context, maxLanes int, out io.Writer, sum *RunSummary, work func(context.Context, int) (LaneResult, error)) (drained, error) {
+	st, err := c.load(ctx)
 	if err != nil {
 		return drained{}, err
 	}
@@ -117,7 +127,7 @@ func (s *Service) drain(ctx context.Context, maxLanes int, out io.Writer, sum *R
 			active++
 			sum.Started++
 			go func() {
-				res, err := s.Work(ctx, 0)
+				res, err := work(ctx, 0)
 				done <- laneDone{res: res, err: err}
 			}()
 		}
@@ -147,28 +157,32 @@ func (s *Service) drain(ctx context.Context, maxLanes int, out io.Writer, sum *R
 			empty = true
 		default:
 			res.ran++
-			report(out, d.res, sum)
+			c.report(out, d.res, sum)
 		}
 	}
 }
 
-func report(out io.Writer, r LaneResult, sum *RunSummary) {
+func (c *core) report(out io.Writer, r LaneResult, sum *RunSummary) {
 	sum.Findings += len(r.Findings)
+	name := c.src.ref(r.Item.Number)
 	switch r.Status {
 	case backlog.Done:
 		sum.Done++
-		fmt.Fprintf(out, "#%d done: %s\n", r.Item.Number, r.Item.PR)
+		fmt.Fprintf(out, "%s done: %s\n", name, r.Item.PR)
 	case backlog.Queued:
 		sum.Retried++
-		fmt.Fprintf(out, "#%d failed (attempt %d), queued again: %s\n", r.Item.Number, r.Item.Attempts, r.Reason)
+		fmt.Fprintf(out, "%s failed (attempt %d), queued again: %s\n", name, r.Item.Attempts, r.Reason)
 	default:
 		sum.Human++
-		fmt.Fprintf(out, "#%d handed to the human: %s\n", r.Item.Number, r.Reason)
+		fmt.Fprintf(out, "%s handed to the human: %s\n", name, r.Reason)
 	}
 	for _, f := range r.Findings {
-		if f.Duplicate {
+		switch {
+		case c.src.advisories:
+			fmt.Fprintf(out, "  finding kept private in %s\n", f.URL)
+		case f.Duplicate:
 			fmt.Fprintf(out, "  finding (already tracked): %s %s\n", f.Title, f.URL)
-		} else {
+		default:
 			fmt.Fprintf(out, "  finding filed: %s %s\n", f.Title, f.URL)
 		}
 	}

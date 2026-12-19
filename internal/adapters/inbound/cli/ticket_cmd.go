@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/arxdsilva/ai-loops/internal/application/ticket"
 	"github.com/arxdsilva/ai-loops/internal/domain/run"
@@ -36,6 +37,11 @@ func (a *App) cmdTicket(ctx context.Context, args []string) int {
 	src := *source
 	if src == "" {
 		src = ticket.Detect(ref, "")
+	}
+	if a.env(advisoryLaneEnv) != "" && (strings.EqualFold(strings.TrimSpace(src), ticket.SourceGitHub) || strings.EqualFold(strings.TrimSpace(src), ticket.SourceGitLab)) {
+		fmt.Fprintf(a.Err, "loops ticket: refused: %s is set, so this is a private advisory lane, and a lane never reads a %s ticket from the forge. "+
+			"Read the ticket file named in your prompt: loops ticket fetch --source text --body-file <that file>\n", advisoryLaneEnv, src)
+		return 1
 	}
 	body := ""
 	switch *bodyFile {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	appbacklog "github.com/arxdsilva/ai-loops/internal/application/backlog"
 	"io"
 	"os"
 	"path/filepath"
@@ -111,6 +112,11 @@ func (g archGate) Check(ctx context.Context, root string) (string, bool, error) 
 
 // Main builds the app for the current process and runs args.
 func Main(ctx context.Context, args []string, in io.Reader, out, errw io.Writer) int {
+	return run(ctx, args, in, out, errw, systemClock{})
+}
+
+// run is Main with the clock that advisory lanes wait on; tests pass their own.
+func run(ctx context.Context, args []string, in io.Reader, out, errw io.Writer, advisoryClock appbacklog.Clock) int {
 	cwd, _ := os.Getwd()
 	root := projroot.Find(cwd)
 	cfg, err := runstore.LoadConfig(root)
@@ -145,17 +151,18 @@ func Main(ctx context.Context, args []string, in io.Reader, out, errw io.Writer)
 		func() error { return cli.RegeneratePackages(root, pkgs, io.Discard, errw) })
 
 	app := &cli.App{
-		Version:   version,
-		Release:   releases,
-		Runs:      runstore.Logs{},
-		Evals:     evaluator{root: root, pluginRoot: os.Getenv("LOOPS_PLUGIN_ROOT")},
-		Backlog:   backlogEnv(root),
-		Tracker:   trk,
-		Workspace: runspace.New(root).WithPacks(detected.all),
-		Gate:      gates,
-		Arch:      arch,
-		Tickets:   tickets,
-		Report:    htmlreport.New(),
+		Version:    version,
+		Release:    releases,
+		Runs:       runstore.Logs{},
+		Evals:      evaluator{root: root, pluginRoot: os.Getenv("LOOPS_PLUGIN_ROOT")},
+		Backlog:    backlogEnv(root),
+		Advisories: advisoryEnv(root, advisoryClock),
+		Tracker:    trk,
+		Workspace:  runspace.New(root).WithPacks(detected.all),
+		Gate:       gates,
+		Arch:       arch,
+		Tickets:    tickets,
+		Report:     htmlreport.New(),
 		Hooks: hook.New(hook.Deps{
 			Rec: trk, Files: fsys.New(), Cmd: gotool.New(), Env: os.Getenv, Getwd: os.Getwd,
 			Update: updates, Version: version, UpdateOff: updateOff, Langs: detected,

@@ -90,10 +90,16 @@ func (Lane) Run(ctx context.Context, dir, prompt, logPath string, s backlog.Sett
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+	return runAgent(ctx, argv, dir, logPath, Env(os.Environ()), 0o755, 0o644, lease)
+}
+
+// runAgent runs argv in dir under env, appending its output to logPath
+// (created with logMode, its directory with dirMode).
+func runAgent(ctx context.Context, argv []string, dir, logPath string, env []string, dirMode, logMode os.FileMode, lease appbacklog.Lease) error {
+	if err := os.MkdirAll(filepath.Dir(logPath), dirMode); err != nil {
 		return err
 	}
-	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, logMode)
 	if err != nil {
 		return err
 	}
@@ -101,7 +107,7 @@ func (Lane) Run(ctx context.Context, dir, prompt, logPath string, s backlog.Sett
 	fmt.Fprintf(log, "\n== lane started %s in %s\n", time.Now().UTC().Format(time.RFC3339), dir)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
-	cmd.Env = Env(os.Environ())
+	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = log, log
 	// The agent's processes inherit the lane lock: if this process is killed
 	// outright, the lane still looks alive until they end, so a sync never

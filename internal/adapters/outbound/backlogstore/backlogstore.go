@@ -27,11 +27,53 @@ const Dir = "backlog"
 var errHeld = errors.New("already has a live lane")
 
 // Store is the state on disk.
-type Store struct{ root, dir string }
+type Store struct {
+	root, dir string
+	prefix    string
+	private   bool
+}
 
 // New returns the store of the checkout at root.
 func New(root string) *Store {
-	return &Store{root: root, dir: filepath.Join(root, loopsdir.Name, Dir)}
+	return &Store{root: root, dir: filepath.Join(root, loopsdir.Name, Dir), prefix: "issue"}
+}
+
+// NewPrivate returns a store under .loops/<dir> whose lanes, locks and logs
+// are named <prefix>-<n>, with private directories (0700) and files (0600)
+// (specs/BACKLOG-ADVISORY.md section 7).
+func NewPrivate(root, dir, prefix string) *Store {
+	return &Store{root: root, dir: filepath.Join(root, loopsdir.Name, dir), prefix: prefix, private: true}
+}
+
+func (s *Store) label(n int) string {
+	if s.private {
+		return fmt.Sprintf("%s-%d", s.prefix, n)
+	}
+	return fmt.Sprintf("%s %d", s.prefix, n)
+}
+
+func (s *Store) dirMode() os.FileMode {
+	if s.private {
+		return 0o700
+	}
+	return 0o755
+}
+
+func (s *Store) fileMode() os.FileMode {
+	if s.private {
+		return 0o600
+	}
+	return 0o644
+}
+
+func (s *Store) mkdir(p string) error {
+	if err := os.MkdirAll(p, s.dirMode()); err != nil {
+		return err
+	}
+	if s.private {
+		return os.Chmod(p, 0o700)
+	}
+	return nil
 }
 
 func (s *Store) statePath() string { return filepath.Join(s.dir, "state.json") }
@@ -67,10 +109,10 @@ func (s *Store) Update(ctx context.Context, fn func(*backlog.State) error) error
 	if _, err := loopsdir.Ensure(s.root); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	if err := s.mkdir(s.dir); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(s.dir, "state.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := os.OpenFile(filepath.Join(s.dir, "state.lock"), os.O_CREATE|os.O_RDWR, s.fileMode())
 	if err != nil {
 		return err
 	}
@@ -91,27 +133,36 @@ func (s *Store) Update(ctx context.Context, fn func(*backlog.State) error) error
 	if err != nil {
 		return err
 	}
-	return atomicfile.WriteFile(s.statePath(), append(b, '\n'), 0o644)
+	return atomicfile.WriteFile(s.statePath(), append(b, '\n'), s.fileMode())
 }
 
-// LogPath is issue n's lane log.
+// LogPath is lane n's log. A private store makes its directory first.
 func (s *Store) LogPath(n int) string {
-	return filepath.Join(s.dir, "logs", fmt.Sprintf("issue-%d.log", n))
+	if s.private {
+		_ = s.mkdir(s.dir)
+		_ = s.mkdir(filepath.Join(s.dir, "logs"))
+	}
+	return filepath.Join(s.dir, "logs", fmt.Sprintf("%s-%d.log", s.prefix, n))
 }
 
 func (s *Store) lanePath(n int) string {
-	return filepath.Join(s.dir, "lanes", fmt.Sprintf("issue-%d.lock", n))
+	return filepath.Join(s.dir, "lanes", fmt.Sprintf("%s-%d.lock", s.prefix, n))
 }
 
 // HoldLane takes issue n's lane lock until release (or the process ends).
 func (s *Store) HoldLane(n int) (appbacklog.Lease, error) {
 	p := s.lanePath(n)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if s.private {
+		if err := s.mkdir(s.dir); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.mkdir(filepath.Dir(p)); err != nil {
 		return nil, err
 	}
-	f, err := acquire(p)
+	f, err := acquire(p, s.fileMode())
 	if errors.Is(err, errHeld) {
-		return nil, fmt.Errorf("issue %d %w", n, err)
+		return nil, fmt.Errorf("%s %w", s.label(n), err)
 	}
 	if err != nil {
 		return nil, err

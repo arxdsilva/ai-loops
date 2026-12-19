@@ -75,6 +75,8 @@ type Settings struct {
 	FindingLabel string   `json:"finding_label"`
 	HumanLabel   string   `json:"human_label"`
 	ClaimLabel   string   `json:"claim_label"`
+	// Advisories is set only in an advisory backlog (BACKLOG-ADVISORY §1).
+	Advisories *AdvisorySettings `json:"advisories,omitempty"`
 }
 
 // Normalize fills defaults and checks the settings.
@@ -91,20 +93,30 @@ func (s Settings) Normalize() (Settings, error) {
 	if s.Timeout == "" {
 		s.Timeout = DefaultTimeout.String()
 	}
-	if s.MaxPRs == 0 {
-		s.MaxPRs = DefaultMaxPRs
-	}
 	if s.Budget == "none" {
 		s.Budget = ""
 	}
-	if s.FindingLabel == "" {
-		s.FindingLabel = DefaultFindingLabel
-	}
-	if s.HumanLabel == "" {
-		s.HumanLabel = DefaultHumanLabel
-	}
-	if s.ClaimLabel == "" {
-		s.ClaimLabel = DefaultClaimLabel
+	if s.Advisories != nil {
+		a, err := s.Advisories.Normalize()
+		if err != nil {
+			return s, err
+		}
+		s.Advisories = &a
+		s.MaxPRs = -1
+		s.FindingLabel, s.HumanLabel, s.ClaimLabel = "", "", ""
+	} else {
+		if s.MaxPRs == 0 {
+			s.MaxPRs = DefaultMaxPRs
+		}
+		if s.FindingLabel == "" {
+			s.FindingLabel = DefaultFindingLabel
+		}
+		if s.HumanLabel == "" {
+			s.HumanLabel = DefaultHumanLabel
+		}
+		if s.ClaimLabel == "" {
+			s.ClaimLabel = DefaultClaimLabel
+		}
 	}
 	switch {
 	case s.Human == "":
