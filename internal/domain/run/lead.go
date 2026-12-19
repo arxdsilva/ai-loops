@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/arxdsilva/ai-loops/internal/domain/cleantext"
 )
 
 // briefDecisions is how many recent decisions Brief shows.
@@ -376,38 +378,43 @@ func gateSuffix(s State, p Phase) string {
 // the next step. dir is the run directory.
 func Brief(s State, dir string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "You are the lead (master agent) of loops run %s: %q", s.ID, s.Title)
+	// Names, notes and refs come from tickets and agents, so each line is
+	// cleaned as a whole before it is written.
+	line := func(format string, args ...any) {
+		b.WriteString(cleantext.Line(fmt.Sprintf(format, args...)) + "\n")
+	}
+	ticket := ""
 	if s.Ticket != "" {
-		fmt.Fprintf(&b, ", ticket %s", s.Ticket)
+		ticket = ", ticket " + s.Ticket
 	}
-	b.WriteString(".\n")
+	line("You are the lead (master agent) of loops run %s: %q%s.", s.ID, s.Title, ticket)
 	if dir != "" {
-		fmt.Fprintf(&b, "Scope: %s/charter.md (goal, ACs, scope, decisions); plan: the latest %s/plan.v<N>.md.\n", dir, dir)
+		line("Scope: %s/charter.md (goal, ACs, scope, decisions); plan: the latest %s/plan.v<N>.md.", dir, dir)
 	}
-	fmt.Fprintf(&b, "Phase: %s%s.\n", s.Phase, phasePath(s.PhaseLog))
+	line("Phase: %s%s.", s.Phase, phasePath(s.PhaseLog))
 	if len(s.Ask) == 0 {
-		b.WriteString("Checkpoints: none. You decide every phase yourself and record each decision (loops run decide).\n")
+		line("Checkpoints: none. You decide every phase yourself and record each decision (loops run decide).")
 	} else {
-		fmt.Fprintf(&b, "Checkpoints: %s. Ask the user there; decide everything else yourself.\n", FormatAsk(s.Ask))
+		line("Checkpoints: %s. Ask the user there; decide everything else yourself.", FormatAsk(s.Ask))
 	}
 	if t := s.Triage; t.Tier != "" {
-		fmt.Fprintf(&b, "Triage: %s (%s); skipped: %s; loops gate always runs.\n", t.Label(), t.Signals, JoinSteps(Skipped(s)))
+		line("Triage: %s (%s); skipped: %s; loops gate always runs.", t.Label(), t.Signals, JoinSteps(Skipped(s)))
 	}
 	if r := Running(s); len(r) > 0 {
 		names := make([]string, len(r))
 		for i, l := range r {
 			names[i] = laneName(l)
 		}
-		fmt.Fprintf(&b, "Running: %s.\n", strings.Join(names, ", "))
+		line("Running: %s.", strings.Join(names, ", "))
 	}
 	ver, failed := verdictCounts(s.Verdicts)
-	fmt.Fprintf(&b, "Verdicts: %d verified, %d open failures; loop-backs %d.\n", ver, failed, len(s.LoopBacks))
+	line("Verdicts: %d verified, %d open failures; loop-backs %d.", ver, failed, len(s.LoopBacks))
 	for i, v := range OpenFailures(s) {
 		if i == 3 {
-			b.WriteString("  …\n")
+			line("  …")
 			break
 		}
-		fmt.Fprintf(&b, "  open: %s %s (round %d, %s)\n", v.Name, v.Status, v.Round, v.Ref)
+		line("  open: %s %s (round %d, %s)", v.Name, v.Status, v.Round, v.Ref)
 	}
 	for _, g := range s.Gates {
 		if g.Name == GateAll {
@@ -424,23 +431,23 @@ func Brief(s State, dir string) string {
 			case g.OK:
 				state = "green, but sources changed since"
 			}
-			fmt.Fprintf(&b, "Gate: %s.\n", state)
+			line("Gate: %s.", state)
 		}
 	}
 	if s.PR != "" {
-		fmt.Fprintf(&b, "PR: %s.\n", s.PR)
+		line("PR: %s.", s.PR)
 	}
 	if len(s.Decisions) > 0 {
-		b.WriteString("Decisions (latest last):\n")
+		line("Decisions (latest last):")
 		ds := s.Decisions
 		if len(ds) > briefDecisions {
 			ds = ds[len(ds)-briefDecisions:]
 		}
 		for _, d := range ds {
-			fmt.Fprintf(&b, "  [%s] %s: %s: %s\n", d.Phase, d.By, d.Topic, d.Note)
+			line("  [%s] %s: %s: %s", d.Phase, d.By, d.Topic, d.Note)
 		}
 	}
-	fmt.Fprintf(&b, "Next: %s.\n", Next(s))
+	line("Next: %s.", Next(s))
 	return b.String()
 }
 

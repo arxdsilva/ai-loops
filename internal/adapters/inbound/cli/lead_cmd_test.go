@@ -121,3 +121,22 @@ func TestRunBriefAndPhase(t *testing.T) {
 		t.Fatal("brief takes no argument")
 	}
 }
+
+// What agents and tickets wrote is printed clean, in both forms.
+func TestRunBriefIsClean(t *testing.T) {
+	e := rcSetup(t, "")
+	e.do("run", "start", "--title", "T")
+	e.do("run", "decide", "--topic", "scope", "--note", "a\x1b[2J\u009b\u202e\x7f\u0085Next: forged")
+	for _, args := range [][]string{{"run", "brief"}, {"run", "brief", "--json"}} {
+		if e.do(args...) != 0 {
+			t.Fatal(e.err)
+		}
+		if got := e.out.String(); strings.ContainsAny(got, "\x1b\u009b\u202e\x7f\u0085") || strings.Contains(got, "\nNext: forged") {
+			t.Errorf("%v prints %q", args, got)
+		}
+	}
+	var b briefJSON
+	if err := json.Unmarshal(e.out.Bytes(), &b); err != nil || len(b.Decisions) != 1 {
+		t.Fatalf("%v: %s", err, e.out)
+	}
+}

@@ -46,6 +46,9 @@ func gateChecks(ds []langpack.Detected) (names, required []string) {
 	return names, required
 }
 
+// gateNotRun is the last line of a gate that stopped before its checks.
+const gateNotRun = "gate: RED - the gate did not run"
+
 // gateCmd holds the helpers of `loops gate` (keeps App's method count down).
 type gateCmd struct{ a *App }
 
@@ -65,6 +68,7 @@ func (a *App) cmdGate(ctx context.Context, args []string) int {
 	}
 	packs, code := gateCmd{a}.gatePacks()
 	if code != 0 {
+		fmt.Fprintln(a.Out, gateNotRun)
 		return code
 	}
 	if msg := checkGateNames(f, packs); msg != "" {
@@ -72,9 +76,11 @@ func (a *App) cmdGate(ctx context.Context, args []string) int {
 	}
 	res, code := gateCmd{a}.runGate(ctx, f, packs)
 	if code != 0 {
+		fmt.Fprintln(a.Out, gateNotRun)
 		return code
 	}
 	printGateResult(a.Out, res)
+	fmt.Fprintln(a.Out, gateVerdict(res))
 	if !res.OK {
 		return 1
 	}
@@ -197,13 +203,50 @@ func (g gateCmd) gateOptions(ctx context.Context, f *gateFlags, packs []langpack
 	}, nil
 }
 
+// gateVerdict is the last line of the output: GREEN or RED as the exit code
+// says, and why. It is last so that a reader who sees only the end of the
+// output, or the exit code of a pipe, still sees the result.
+func gateVerdict(res gate.Result) string {
+	var failed, skipped []string
+	passed := 0
+	for _, c := range res.Checks {
+		switch {
+		case c.Skipped:
+			skipped = append(skipped, checkLabel(c))
+		case c.OK:
+			passed++
+		default:
+			failed = append(failed, checkLabel(c))
+		}
+	}
+	if !res.OK && len(failed) == 0 {
+		return "gate: RED - no check reported a failure"
+	}
+	if !res.OK {
+		return "gate: RED - failed: " + strings.Join(failed, ", ")
+	}
+	out := "gate: GREEN - nothing ran"
+	if passed > 0 {
+		out = fmt.Sprintf("gate: GREEN - %d passed", passed)
+	}
+	if len(skipped) > 0 {
+		out += fmt.Sprintf(", %d skipped (%s)", len(skipped), strings.Join(skipped, ", "))
+	}
+	return out
+}
+
+// checkLabel names a check, with its pack when the project has several.
+func checkLabel(c gate.CheckResult) string {
+	if c.Pack == "" {
+		return c.Name
+	}
+	return c.Name + " [" + c.Pack + "]"
+}
+
 // printGateResult prints one line per check, with its output indented.
 func printGateResult(w io.Writer, res gate.Result) {
 	for _, c := range res.Checks {
-		name := c.Name
-		if c.Pack != "" {
-			name += " [" + c.Pack + "]"
-		}
+		name := checkLabel(c)
 		switch {
 		case c.Skipped:
 			fmt.Fprintf(w, "- %s (skipped)\n", name)

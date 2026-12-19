@@ -303,7 +303,7 @@ func TestGateCmd(t *testing.T) {
 	if code != 1 {
 		t.Fatal(code)
 	}
-	want := "✓ build 1.2s\n- staticcheck (skipped)\n✗ test 3.4s\n    --- FAIL: TestX\n    FAIL\n"
+	want := "✓ build 1.2s\n- staticcheck (skipped)\n✗ test 3.4s\n    --- FAIL: TestX\n    FAIL\ngate: RED - failed: test\n"
 	if e.out.String() != want {
 		t.Fatalf("%q", e.out)
 	}
@@ -322,7 +322,7 @@ func TestGateCmd(t *testing.T) {
 	}
 	e.gate.res = gate.Result{OK: true, Checks: []gate.CheckResult{{Name: "staticcheck", Skipped: true, Output: "too old"}}}
 	e.do("gate")
-	if e.out.String() != "- staticcheck (skipped)\n    too old\n" {
+	if e.out.String() != "- staticcheck (skipped)\n    too old\ngate: GREEN - nothing ran, 1 skipped (staticcheck)\n" {
 		t.Fatalf("%q", e.out)
 	}
 	if e.do("gate", "extra") != 2 || e.do("gate", "--nope") != 2 {

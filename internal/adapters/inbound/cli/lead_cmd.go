@@ -147,6 +147,6 @@ func (l leadCmd) brief(ctx context.Context, args []string) int {
 		Run: st.ID, Dir: dir, Charter: dir + "/charter.md", Phase: st.Phase, Ask: st.Ask,
 		Open: run.OpenFailures(st), Decisions: st.Decisions, Triage: st.Triage, Skipped: run.Skipped(st), Next: run.Next(st),
 	}, "", "  ")
-	fmt.Fprintln(l.a.Out, string(b))
+	fmt.Fprintln(jsonWriter{l.a.Out}, string(b))
 	return 0
 }

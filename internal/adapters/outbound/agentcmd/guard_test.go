@@ -346,6 +346,23 @@ func TestProfileProbe(t *testing.T) {
 		}
 	})
 
+	// Nothing is cancelled here, so only the kill after the probe can end the
+	// process: the hanging case above would pass without it.
+	t.Run("a profile that ends leaves no process either", func(t *testing.T) {
+		pidf := filepath.Join(t.TempDir(), "pid")
+		err, started := probeLaneErr(t, "sleep 300 >/dev/null 2>&1 &\necho $! > '"+pidf+"'\n", ample)
+		if err != nil || !started {
+			t.Fatalf("err %v started %v", err, started)
+		}
+		pid := childPID(t, pidf)
+		if !gone(pid) {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+			t.Fatalf("process %d outlived the probe", pid)
+		}
+	})
+
 	t.Run("no SHELL refuses, since the profile cannot be checked", func(t *testing.T) {
 		pin(t)
 		t.Setenv("SHELL", "")

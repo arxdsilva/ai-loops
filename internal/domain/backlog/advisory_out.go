@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/arxdsilva/ai-loops/internal/domain/cleantext"
 	"github.com/arxdsilva/ai-loops/internal/domain/surface"
 )
 
@@ -23,8 +24,6 @@ var (
 )
 
 var versionRE = regexp.MustCompile(`^(v?)(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$`)
-
-var lineSeps = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n", "\u0085", "\n", "\v", "\n", "\f", "\n")
 
 // Texts and limits of the outputs (BACKLOG-ADVISORY §8).
 const (
@@ -529,29 +528,11 @@ func sanitize(s string) string {
 	}, strings.ReplaceAll(CleanText(s), "\t", " "))
 }
 
-// CleanText makes line breaks plain "\n" and drops every control and format
-// character but that and the tab: what a stranger or a lane wrote must not
-// drive the terminal it is read in. Everything else is kept as it is.
-func CleanText(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
-			return -1
-		}
-		return r
-	}, lineSeps.Replace(s))
-}
-
-// CleanLine is CleanText on one line: a line break or a tab is a space, so the
-// text cannot add a line of its own.
-func CleanLine(s string) string {
-	return strings.NewReplacer("\n", " ", "\t", " ").Replace(CleanText(s))
-}
-
-// CleanWords is CleanText on one line with one space between its words and none
-// around them.
-func CleanWords(s string) string {
-	return strings.Join(strings.Fields(CleanText(s)), " ")
-}
+// CleanText, CleanLine and CleanWords are the cleantext rules, for what a
+// stranger or a lane wrote.
+func CleanText(s string) string  { return cleantext.Text(s) }
+func CleanLine(s string) string  { return cleantext.Line(s) }
+func CleanWords(s string) string { return cleantext.Words(s) }
 
 func withholdIDs(s string) string {
 	for range 3 {
