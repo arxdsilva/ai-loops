@@ -21,8 +21,6 @@ type RunLogs interface {
 	Events(runDir string) ([]run.Event, error)
 }
 
-const statsUsage = "usage: loops stats [--json] [--root dir] [<run dir>...]"
-
 // statsJSON is `loops stats --json`.
 type statsJSON struct {
 	Runs    []runstats.Run   `json:"runs"`

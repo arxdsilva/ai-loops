@@ -246,7 +246,8 @@ func TestRunLoopbackIdempotent(t *testing.T) {
 	// An explicit --round 0 is numbered, so its repeat is skipped.
 	numbered := []string{"run", "loopback", "--from", "gate", "--to", "W3-z", "--phase", "qa", "--round", "0"}
 	want++
-	if e.do(numbered...) != 0 || e.do(numbered...) != 0 || loopBacks() != want {
+	first, second := e.do(numbered...), e.do(numbered...)
+	if first != 0 || second != 0 || loopBacks() != want {
 		t.Fatalf("explicit round 0: %d loop-backs, want %d (%q)", loopBacks(), want, e.err)
 	}
 }

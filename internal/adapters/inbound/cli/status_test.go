@@ -61,8 +61,6 @@ func (r fakeReporter) Render(w io.Writer, s run.State, _ []run.Event, _ string) 
 	return err
 }
 
-func ptrTrue() *bool { b := true; return &b }
-
 // fixtureState is a realistic mid-QA run.
 func fixtureState() run.State {
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
@@ -279,7 +277,7 @@ func TestReportWritesFileAtomically(t *testing.T) {
 	}
 	// --run and --out
 	custom := filepath.Join(dir, "x.html")
-	a, out, _ = newApp(tr, "")
+	a, _, _ = newApp(tr, "")
 	if code := a.Run(context.Background(), []string{"report", "--run", "r9", "--out", custom}); code != 0 || tr.gotID != "r9" {
 		t.Fatalf("exit/id %q", tr.gotID)
 	}

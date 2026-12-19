@@ -13,10 +13,9 @@ import (
 )
 
 type fakeRunner struct {
-	argvs  [][]string
-	outs   map[int]string
-	errs   map[int]error
-	failAt int // step index that fails with errs; -1 none
+	argvs [][]string
+	outs  map[int]string
+	errs  map[int]error
 }
 
 func (f *fakeRunner) Run(_ context.Context, argv []string) (string, error) {
