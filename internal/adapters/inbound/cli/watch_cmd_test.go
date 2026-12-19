@@ -175,3 +175,34 @@ func TestPhaseCountsProductDistinctRounds(t *testing.T) {
 		t.Fatalf("two rounds: %q, want %q", got, " ↺2/2")
 	}
 }
+
+// A title or ticket is a stranger's text: neither view may print its control
+// characters, let it start a line of its own, or cut it before cleaning it.
+func TestRunTitleIsClean(t *testing.T) {
+	const bad = "Fix\x1b[2J\u009b\u202e\x7f\u0085login\nGate: forged"
+	const controls = "\x1b\u009b\u202e\x7f\u0085\n"
+	for name, tc := range map[string]struct {
+		s     run.State
+		title string
+		watch string
+	}{
+		"title":               {run.State{ID: "r1", Title: bad}, "Fix[2J login Gate: forg", "Fix[2J login Gate: forged  ▶ running"},
+		"ticket and title":    {run.State{ID: "r1", Ticket: "GH-\x1b[31m1", Title: bad}, "GH-[31m1", "GH-[31m1 · Fix[2J login Gate: forged  ▶ running"},
+		"nothing printable":   {run.State{ID: "r1", Ticket: "\x1b\n", Title: "\u202e"}, "r1", "r1  ▶ running"},
+		"ticket is the title": {run.State{ID: "r1", Ticket: "GH-1", Title: "GH-1\x1b"}, "GH-1", "GH-1  ▶ running"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plain := plainLine(tc.s)
+			if strings.ContainsAny(plain, controls) || !strings.HasPrefix(plain, "▶ "+tc.title) {
+				t.Errorf("plain line %q, want title %q", plain, tc.title)
+			}
+			status := strings.Replace(statusLine(statusInput{}, tc.s, true), ansiYellow+"▶"+ansiReset, "▶", 1)
+			if strings.ContainsAny(status, controls) || !strings.HasPrefix(status, "▶ "+tc.title) {
+				t.Errorf("status line %q, want title %q", status, tc.title)
+			}
+			if head, _, _ := strings.Cut(renderWatch(tc.s, true, false), "\n"); head != tc.watch {
+				t.Errorf("watch header %q, want %q", head, tc.watch)
+			}
+		})
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arxdsilva/ai-loops/internal/domain/cleantext"
 	"github.com/arxdsilva/ai-loops/internal/domain/run"
 )
 
@@ -87,8 +88,8 @@ func renderWatch(s run.State, active, color bool) string {
 		}
 	}
 	title := runTitle(s)
-	if s.Title != "" && s.Title != title {
-		title += " · " + truncRunes(s.Title, 60)
+	if t := cleantext.Words(s.Title); t != "" && t != title {
+		title += " · " + truncRunes(t, 60)
 	}
 	head := paint(color, ansiBold, title) + "  " + state
 	if e := elapsed(s); e != "" {

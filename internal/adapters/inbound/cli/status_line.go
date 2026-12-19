@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/arxdsilva/ai-loops/internal/domain/cleantext"
 	"github.com/arxdsilva/ai-loops/internal/domain/run"
 )
 
@@ -92,11 +93,11 @@ func truncRunes(s string, n int) string {
 }
 
 func runTitle(s run.State) string {
-	if s.Ticket != "" {
-		return s.Ticket
+	if t := cleantext.Words(s.Ticket); t != "" {
+		return t
 	}
-	if s.Title != "" {
-		return s.Title
+	if t := cleantext.Words(s.Title); t != "" {
+		return t
 	}
 	return s.ID
 }
