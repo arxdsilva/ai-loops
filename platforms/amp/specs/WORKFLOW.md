@@ -30,7 +30,7 @@ Canonical spec for how a ticket moves through loops. Skills, role agents, hooks 
 | 1 | `research` | `web-researcher`, `practices-researcher`, `code-researcher` (parallel); the lead runs `loops hw --write` | `research/web.md`, `research/practices.md`, `research/code.md`, `research/hardware.{json,md}` | Every output triage kept is written |
 | 2 | `plan` | `planner` ↔ `plan-reviewer` (+ the user at a `plan` checkpoint) | `plan.v<N>.md`, `plan-review.r<N>.md` | The latest review is `APPROVE` (and the user approved, at a checkpoint) |
 | 3 | `implement` | `architect` (wave 0), then role engineers in waves 1…n | `reports/<agent-id>.md` (claims reports) | Every lane has reported |
-| 4 | `qa` | one `qa-verifier` per implementer (pipelined), then, together when the last lane reports, one `qa-quality` pass, one `qa-security` pass (`security-reviewer`) and the full gate the lead runs in the background | `qa/<agent-id>.r<N>.md`, `qa/quality.r<N>.md`, `qa/security.r<N>.md` | Every claim is `VERIFIED`, the quality pass and the security pass are `VERIFIED`, and `loops gate` is green |
+| 4 | `qa` | one `qa-verifier` per implementer (pipelined), then, together when the last lane reports, one `qa-quality` pass, one `qa-security` pass (`security-reviewer`) and the full gate the lead runs in the background; in an advisory run, one `qa-attack` pass (`bypass-tester`, §2.4) | `qa/<agent-id>.r<N>.md`, `qa/quality.r<N>.md`, `qa/security.r<N>.md`, `qa/attack.r<N>.md` (advisory) | Every claim is `VERIFIED`, the quality pass and the security pass are `VERIFIED`, and `loops gate` is green |
 | 5 | `product` | `product-reviewer` | `proofs/AC-<n>.md`, `pr.md`, `report.html` | Every AC is `VERIFIED` with a proof, and the PR/MR is opened (or the PR body is written under `--no-pr`) |
 | 6 | `reflect` | `reflector` | `reflection.md` (+ memory pages in the active store, §7) | Reflection is written; `loops run end` |
 
@@ -92,6 +92,7 @@ Flags on `/loops:work`:
   - the waves table, with each agent's claims;
   - the QA pairing;
   - the proof plan.
+- In an advisory run, plan approval and the implement phase are refused until `surface.md` checks at stage `plan` (the passes, the rows and their decisions). The guarantee and the search scope are in `ADVISORY §3` and `§5`.
 - The `plan-reviewer` writes `plan-review.r1.md` from `templates/PLAN_REVIEW.md` and ends with a verdict:
   - `APPROVE`; or
   - `CHANGES`, followed by numbered **blocking** items, each with what to change and why. Non-blocking items are allowed but never block. A missing or empty `## Design`, a bolt-on (`specs/ENGINEERING.md §4`) and a lane whose end state no other agent can check (§5) are blocking.
@@ -149,6 +150,7 @@ Flags on `/loops:work`:
   3. When it reports again, re-verify with the same verifier (resume or re-spawn).
 - After `EscalateAfter` (2) failed rounds, relaunch the implementer one model tier up (haiku → sonnet → opus), with a summary of the history.
 - After `MaxQARounds` (3) failed rounds, the lead decides (§2.7), or asks the user when `qa` is a checkpoint.
+- **Attack (advisory runs only).** After the QA tail is green (in a review run, which has no QA, after code research: `ADVISORY §2`), one `bypass-tester` (Agent id `qa-attack`, round N) attacks the fix: it gets the guarantee, the diff and the surface map, not the implementers' reasoning. It searches the repository itself before it reads the map, then tries to bypass the fix on a running service. Its file is `qa/attack.r<N>.md` (`templates/ATTACK.md`), ingested by `loops run ingest`. A bypass or a missing row loops back to plan (`ADVISORY §9`, §15). The rules are in `ADVISORY §9`.
 - **Attack the premise.** When the same claim fails a second round, the implementer does not try a third fix on the same premise. Its next report states that premise under `## Premise`, and the lead records it (`specs/ENGINEERING.md §11`, §4).
 - **The QA tail runs concurrently.** When the last implementer reports (its wave's verifiers may still be running), the lead starts together: the full `loops gate` in the background, the quality pass and the security pass. None of them edits the tree, and the quality pass runs its tools in a private copy of it (`skills/quality`), because mutation testing rewrites source files. Each counts against `max_concurrent_test_runs`. A loop-back from any of them, or from a verifier, changes code: once the fix is re-verified, every pass whose result it can change runs again. The full gate does not: it runs once per run (§6), and the fixing lane's `loops gate --pkgs <owned>` covers the files it changed. Only a red full gate runs again, once its fixes are in.
 - **Quality pass.** One `qa-verifier` with Agent id `qa-quality` runs `skills/quality` on the run's changed code.
@@ -284,7 +286,7 @@ The lead records them once at intake with `loops run ask [<list>]`; with no list
 
 | Situation | The lead's default |
 |---|---|
-| The ticket is unclear | Clarify at intake (§2.0 step 5, `loops:clarify`): infer and record each open point. Otherwise take the narrowest reading that meets the stated goal, write it under the charter's `## Assumptions`, and record it. Asking applies only as §2.0 step 5 allows. |
+| The ticket is unclear | Clarify at intake (§2.0 step 5, `loops:clarify`): infer and record each open point. Otherwise take the narrowest reading that meets the stated goal, write it under the charter's `## Assumptions`, and record it. Asking applies only as §2.0 step 5 allows. In an advisory run the reading is the one that fully restores the guarantee (`ADVISORY §7`). |
 | No language pack detected | Continue; the gate checks nothing. Note it in the charter's constraints. |
 | Plan rounds run out (§4) | Rule on each open blocking item, accepting or rejecting it with a reason. The planner writes the final version with the rulings; the reviewer does not re-open a ruled item. |
 | QA rounds run out (§4) | Do one of three things. If the premise (ENGINEERING §11) shows the design is wrong, go back to `plan` for that lane. If no AC needs the claim, move it to Open follow-ups. If an AC cannot be met, end the run `failed` with the evidence. Never weaken a test, the gate or the race policy. |
@@ -316,6 +318,8 @@ A one-line typo fix and a new payment flow should not cost the same. The lead tr
 | `--unclear` | the ticket has open points |
 | `--clarify-research` | the user asked to clarify the ticket with the research briefs (§2.1) |
 | `--short` | the user chose short mode (below) |
+| `--advisory` | an advisory run (a private lane or `/loops:work <advisory URL>`): keeps code research, the planner, plan review, independent QA, the security pass, the attack and the product proof, and refuses `--short`; `--skip` cannot remove them. Set by the binary in a private lane or for an advisory ticket (`ADVISORY §2`) |
+| `--review` | with `--advisory`: a review run, which reports on the fork's pull request that loops did not create (`ADVISORY §8`). It keeps code research only and skips the planner, plan review, QA, quality, security and product proof, since there is no change to judge; the attack still runs (`ADVISORY §2`) |
 
 When unsure, the lead picks the larger estimate and names the touch: triage errs toward running a step.
 
@@ -334,6 +338,7 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 **Short mode.** A `small` task can run short: every step is skipped (except `clarify` when `--unclear`), so the run is the lead plus the floor. The lead writes a short charter (the goal and the ACs) and a short `plan.v1.md`, makes edits under ~30 lines itself (§1) or spawns one implementer lane, lets `loops gate` be the only check, records AC verdicts that cite tests or the gate, opens the PR itself, and writes no `reflection.md` (its end summary carries it). It is never forced on the user:
 - When `loops run triage` decides `small` and short mode could apply, it prints `short: offer: …`. The lead asks the user once (*ask the user*, one question with the steps it would also skip), and on yes runs the same triage again with `--short`. A no keeps the run `small`; nothing is recorded.
 - `--short` on `/loops:work`, or the user's own words, is the yes up front: the lead passes `--short` without asking.
+- An advisory run never offers or takes short mode, and `--advisory` keeps its steps whatever the tier says (`ADVISORY §2`, `BACKLOG-ADVISORY §4`).
 - `"short"` in `.loops/config.json`: `"ask"` (the default) as above, `"always"` applies short mode without asking, `"never"` never offers it (an explicit `--short` still applies).
 - It never applies to a `standard` task, to a task that touches `security` or `deps`, or under `--clarify-research` (the user asked for research) or `--full`. Asked for anyway, triage prints `short: not for this run: <reason>` and keeps the tier's steps. A `trivial` task already skips every step, so it is not offered.
 - The recheck keeps short mode only while the real diff is still a short task; when it outgrows one, the skipped steps of later phases come back as usual and triage prints why.
@@ -343,7 +348,7 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 
 | Step | Phase | When skipped |
 |---|---|---|
-| `clarify` | intake | no `clarifications.md`; the narrowest reading goes to the charter's assumptions (§2.7) |
+| `clarify` | intake | no `clarifications.md`; the narrowest reading goes to the charter's assumptions (§2.7). Not in an advisory run, which keeps it (`ADVISORY §2`) |
 | `memory` | intake | no briefing or query; no `research/memory.md` |
 | `research-web` | research | no brief; the planner works from the ticket and the code brief |
 | `research-practices` | research | the rules cache's `research/practices.md` when it has one; otherwise no brief |
@@ -360,7 +365,7 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 
 **Recheck.** When the last lane has reported, before `loops run phase qa`, the lead counts the files the run changed (`git status --porcelain --untracked-files=all`) and runs `loops run triage --recheck --files N` (plus any touch the diff revealed). A recheck only adds work back: the tier never goes down, a step stays skipped only when the fresh decision also skips it, and steps of phases already passed stay as they were.
 
-**Overrides.** `--keep <steps>` runs a step the tier skips; `--skip <steps>` skips one it runs. Either needs `--reason`, and is recorded as a `triage` decision. A recheck does not keep earlier `--skip` overrides: pass them again.
+**Overrides.** `--keep <steps>` runs a step the tier skips; `--skip <steps>` skips one it runs. Either needs `--reason`, and is recorded as a `triage` decision. A recheck does not keep earlier `--skip` overrides: pass them again. An advisory run refuses a `--skip` of the steps `--advisory` keeps (`ADVISORY §2`).
 
 **Off.** `--full` on `/loops:work` (`loops run triage --full`) or `"triage": "off"` in `.loops/config.json` makes the run skip nothing, short mode included. A run with no triage event (triage off, or one already past intake when triage became required) skips nothing either.
 
@@ -374,7 +379,7 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 
 A lane is a layer role plus a language: the lead passes the `Language:` line, and the agent loads that pack's skill (`loops:lang-<id>`) for the toolchain, the race policy, coverage and idioms. In a repo with several packs, each lane has one language.
 
-The QA roles are `qa-verifier` (claims and the quality pass, §2.4) and `security-reviewer` (the security pass, §2.4).
+The QA roles are `qa-verifier` (claims and the quality pass, §2.4), `security-reviewer` (the security pass, §2.4) and, in advisory runs only, `bypass-tester` (the attack, §2.4; `ADVISORY §9`).
 
 Every spawn names its role (the platform's syntax is in `skills/work/platforms/<p>.md`), and a `model` only when it overrides the role default (escalation, `--models=cheap`).
 
@@ -460,7 +465,10 @@ The CLI commands that write these events:
 - `loops budget parse [--max-agents N] [--budget p=200k,…] [--agents p=N,…] [--roles p=a,b]` prints the limits JSON for `loops run event --kind limits`. `loops budget show` prints usage against the limits.
 - `loops hw [--json] [--write]` and `loops plan check <plan> [--cap N]`
 - `loops stats [--json] [--root dir] [<run dir>…]`: measures recorded runs (default: every run under `.loops/runs`) from their events: wall time and minutes per phase, minutes with no agent running, agents and peak concurrency, tokens per role and the lead's, loop-backs by source, the longest gate test check and guard denials. Writes nothing.
-- `loops run end [--outcome done|abandoned|failed] [--no-clean]`: ends the run and, unless `--no-clean`, deletes the run's caches and tmp dirs (the whole scratch folder) and the build leftovers created during the run, then records a `cleanup` note event with what was freed. Abandoned and failed runs are cleaned too. `--no-clean` keeps everything for debugging. `--outcome done` is refused (exit 1, nothing cleaned, the run stays active) while the end gate (§6) holds.
+- `loops run end [--outcome done|abandoned|failed] [--no-clean]`: ends the run and, unless `--no-clean`, deletes the run's caches and tmp dirs (the whole scratch folder) and the build leftovers created during the run, then records a `cleanup` note event with what was freed. Abandoned and failed runs are cleaned too. `--no-clean` keeps everything for debugging. `--outcome done` is refused (exit 1, nothing cleaned, the run stays active) while the end gate (§6) holds. In an advisory run the gate also holds the map, residual, attack and private-clone checks (`ADVISORY §11`); `LOOPS_GATE=off` does not skip them.
+- `loops surface check`: checks the advisory run's surface map (`surface.md`) and prints its counts, or one line per problem. Exit 0, 1 on a problem, 2 on bad usage (`ADVISORY §14`).
+- `loops run triage --advisory [--review]`: the advisory signal of §2.8 (`ADVISORY §2`).
+- `loops advisory clone <url|GHSA> [--dir <path>]`: run in a checkout of the base repository; creates the clone of the advisory's private fork, and the fork when it is missing (`ADVISORY §12`).
 - `loops run clean [--dry-run] [--json]`: the same cleanup on demand; `--dry-run` only lists what would be deleted and what is kept for review.
 - `loops run env [--shell sh|fish|powershell]`: prints the run-scoped environment of the detected packs (Go: `GOCACHE`, `GOTMPDIR`) as `export` lines for the chosen shell, so a shell can load them before running toolchain commands by hand.
 - `loops exec [--pack id] -- <cmd…>`: runs any command with the run-scoped environment of a pack (its `cache_env` and `env`, with its `cache_argv` inserted after the tool name; default: the detected pack that uses the tool, else the only detected pack). Without an active run it runs the command plain. Works on every platform; use it wherever `toolchain-env` can't rewrite a command.
@@ -485,7 +493,7 @@ Evals (opt-in; never run by CI, `docs/GUIDE.md` "Behavioural evals"):
 - `loops eval list | <scenario|all> [--run <run dir>] [--evals dir] [--agent "<cmd {prompt} …>"] [--budget usd] [--keep] [--json]`: runs each scenario in `evals/scenarios/` live (a copy of `evals/fixture/` in a temp dir, the agent command, then the newest run it recorded) or, with `--run`, evaluates a run recorded earlier, and checks its `events.jsonl` against the scenario's assertions. Prints `PASS`/`FAIL` per scenario and per assertion. Exit 0 when every scenario passes, 1 when one fails or cannot run, 2 on bad usage. Writes nothing in the project.
 
 Backlog mode (`specs/BACKLOG.md` §8 has the flags and exit codes):
-- `loops backlog --source advisories init|sync|status|watch|work|run|finish|summary|clean` (private advisory lanes, BACKLOG-ADVISORY §9; `adv-<n>` names, `--source` right after `backlog`); `loops backlog init --human <login> […]`, `sync [--json]`, `status [--json]`, `watch [--interval d] [--once]` (the live board, BACKLOG §8), `work [<n>] [--json]` (exit 3: nothing queued, 4: at the open-PR cap), `run [--max N] [--wait dur]` (`--wait`: keep watching at the cap and on an empty queue), `finish <n> --status queued|human|done|skipped [--note] [--force]`, `file --title T [--body-file f|-] [--from n]`, `clean [--all] [--dry-run]`: the queue, the lanes (each a headless `/loops:work` run in its own worktree), hand-offs and findings. The state is `.loops/backlog/state.json` in the main checkout, not a run's `events.jsonl`; a lane's own run records events as usual, and its findings are `note` events named `finding`.
+- `loops backlog --source advisories init|sync|status|watch|work|run|finish|summary|clean` (private advisory lanes, BACKLOG-ADVISORY §9; `adv-<n>` names, `--source` right after `backlog`; `init` also takes `--run-reporter-code[=false]`, and `finish adv-<n> --accept S2[,S3] --note "<why>"` accepts residual rows); `loops backlog init --human <login> […]`, `sync [--json]`, `status [--json]`, `watch [--interval d] [--once]` (the live board, BACKLOG §8), `work [<n>] [--json]` (exit 3: nothing queued, 4: at the open-PR cap), `run [--max N] [--wait dur]` (`--wait`: keep watching at the cap and on an empty queue), `finish <n> --status queued|human|done|skipped [--note] [--force]`, `file --title T [--body-file f|-] [--from n]`, `clean [--all] [--dry-run]`: the queue, the lanes (each a headless `/loops:work` run in its own worktree), hand-offs and findings. The state is `.loops/backlog/state.json` in the main checkout, not a run's `events.jsonl`; a lane's own run records events as usual, and its findings are `note` events named `finding`.
 
 Updates:
 - `loops version [--check [--platform p]]`: the version; `--check` asks the module proxy now.

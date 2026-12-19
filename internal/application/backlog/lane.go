@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/arxdsilva/ai-loops/internal/domain/backlog"
+	"github.com/arxdsilva/ai-loops/internal/domain/surface"
 )
 
 // tidyTimeout bounds the bookkeeping after a lane ends (state, labels,
@@ -27,6 +28,11 @@ type LaneResult struct {
 	// Claimed is true once a lane took the issue, even when an error follows
 	// (an error without it means no lane started).
 	Claimed bool
+	// Residuals are the rows an advisory lane left for the human, and Related
+	// the other advisories that share files or a weakness with its own. Both
+	// are for the main checkout only, never for a lane's clone.
+	Residuals []surface.Row     `json:",omitempty"`
+	Related   []backlog.Related `json:",omitempty"`
 }
 
 var (

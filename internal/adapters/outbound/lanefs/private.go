@@ -21,11 +21,12 @@ import (
 // Size caps, each far above what a run writes: 1,900 events take 0.5 MB, their
 // status.json 55 KB, and GitHub takes a pull request body of 64 KB.
 const (
-	maxEvents = 64 << 20
-	maxStatus = 8 << 20
-	maxRef    = 8 << 20
-	maxPRBody = 1 << 20
-	maxRuns   = 10000
+	maxEvents  = 64 << 20
+	maxStatus  = 8 << 20
+	maxRef     = 8 << 20
+	maxPRBody  = 1 << 20
+	maxSurface = 1 << 20
+	maxRuns    = 10000
 )
 
 const runsDir = loopsdir.Name + "/runs"
@@ -47,9 +48,10 @@ func laneErr(err error) error {
 	return err
 }
 
-// Latest returns the clone's newest run, its events and its pr.md. It also
-// checks the other files the supervisor reads once the lane has ended, out.md
-// and the findings' details. With an error it returns what could be read.
+// Latest returns the clone's newest run, its events, its pr.md and its
+// surface.md. It also checks the other files the supervisor reads once the lane
+// has ended, out.md and the findings' details. With an error it returns what
+// could be read. A refused surface.md is no error: the judge reads SurfaceErr.
 func (Private) Latest(worktree string) (backlog.LaneRun, error) {
 	if worktree == "" {
 		return backlog.LaneRun{}, nil
@@ -67,7 +69,12 @@ func (Private) Latest(worktree string) (backlog.LaneRun, error) {
 	}
 	pr, prErr := saferead.File(worktree, path.Join(dir, "pr.md"), maxPRBody)
 	lane.PRBody = string(pr)
-	errs := []error{laneErr(evErr), laneErr(prErr), laneErr(outErr)}
+	surface, surfErr := saferead.File(worktree, path.Join(dir, "surface.md"), maxSurface)
+	lane.Surface = string(surface)
+	if errors.Is(surfErr, saferead.ErrRefused) {
+		lane.SurfaceErr, surfErr = backlog.CleanLine(surfErr.Error()), nil
+	}
+	errs := []error{laneErr(evErr), laneErr(prErr), laneErr(outErr), laneErr(surfErr)}
 	for _, f := range lane.Findings() {
 		if rel := filepath.FromSlash(f.Ref); f.Ref != "" && filepath.IsLocal(rel) {
 			_, err := saferead.File(worktree, path.Join(dir, filepath.ToSlash(rel)), maxRef)

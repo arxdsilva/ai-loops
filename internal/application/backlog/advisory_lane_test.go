@@ -81,10 +81,35 @@ func TestAdvisoryPrompt(t *testing.T) {
 	noSecret(t, "prompt", p)
 	for _, w := range []string{"/loops:work", "--max-agents 6", "Backlog lane: yes", "Private lane: yes", `"hardening 1"`,
 		"loops ticket fetch --source text --body-file /wt/adv-1-1/.loops/advisory/ticket.md", "loops/hardening-1-1",
-		"/wt/adv-1-1/.loops/advisory/out.md", "## Tests", "## Vectors", "## Reporter draft", "loops run ask none", "--topic needs-human", "--name finding"} {
+		"/wt/adv-1-1/.loops/advisory/out.md", "## Tests", "## Vectors", "## Reporter draft", "loops run ask none", "--topic needs-human", "--name finding",
+		"advisory run", "specs/ADVISORY.md", "loops run triage --advisory", "the same guarantee or the same root cause", "another kind of vulnerability", "## Breaking changes"} {
 		if !strings.Contains(p, w) {
 			t.Errorf("prompt lacks %q:\n%s", w, p)
 		}
+	}
+}
+
+// A residual is asked about last: what a later acceptance publishes must be
+// finished before the run ends.
+func TestAdvisoryPromptResidualOrder(t *testing.T) {
+	r := readyAdv(t)
+	r.work(t)
+	var line string
+	for l := range strings.SplitSeq(r.agent.prompts[0], "\n") {
+		if strings.Contains(l, "residual:") {
+			line = l
+		}
+	}
+	at := 0
+	for _, w := range []string{"gate", "attack", "commit", "pr.md", "out.md", "--topic needs-human", `"residual: `, "--outcome abandoned"} {
+		i := strings.Index(line[at:], w)
+		if i < 0 {
+			t.Fatalf("%q is missing or comes too early in: %s", w, line)
+		}
+		at += i + len(w)
+	}
+	if !strings.Contains(line, "never accept") {
+		t.Errorf("the lane is not told to leave the decision: %s", line)
 	}
 }
 
@@ -668,8 +693,8 @@ func TestAdvisoryFindingsLocal(t *testing.T) {
 	r := readyAdv(t)
 	r.lanes.refs["f.md"] = "details"
 	r.agent.outcome = func(string) (backlog.LaneRun, error) {
-		return backlog.LaneRun{Dir: "/run", PRBody: "Enforced.\n\n## Open follow-ups\n- weak default\n- second one\n", Events: events("done", "",
-			run.Event{Kind: run.KindNote, Name: "finding", Note: "weak default", Ref: "f.md"})}, nil
+		return laneRun(laneMap, "done", "", "Enforced.\n\n## Open follow-ups\n- weak default\n- second one\n",
+			run.Event{Kind: run.KindNote, Name: "finding", Note: "weak default", Ref: "f.md"}), nil
 	}
 	r.files.findErr = errors.New("write /findings/" + gA + ".md: no space")
 	if res := r.work(t); res.Status != backlog.Done || len(res.Findings) != 0 || len(r.store.state().Pending) != 2 {

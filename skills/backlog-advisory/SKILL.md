@@ -85,6 +85,11 @@ loops backlog --source advisories finish adv-<n> --status queued|human|done|skip
 ```
 `finish` changes the state and the output file, and nothing on GitHub. `--force` is needed only once the attempts are spent.
 - Publishing the advisory is the human's act. Nothing you do publishes it.
+- A lane with a residual ends with the human, and so does a review run (`specs/ADVISORY.md §8, §11`). Relay the three choices the output names: fix (`finish adv-<n> --status queued --note "<text>"`), accept, or track it as another private advisory and accept it with that reason. Accept only with the user's word in this chat:
+```
+loops backlog --source advisories finish adv-<n> --accept <row>[,<row>] --note "<why>"
+```
+Never accept a residual on your own judgement, and never accept a review run. For a review run, relay the report in `out/<GHSA>.md` (whether the reporter's pull request restores the whole guarantee, the open paths, the missing tests and the recommendation) and what each choice takes (`specs/BACKLOG-ADVISORY.md §10`, "After a review"), and nothing more.
 
 ## 5. Stop or keep watching
 

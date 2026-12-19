@@ -98,10 +98,15 @@ func (f *Files) noLinks(from, path string) error {
 func ticketDir(worktree string) string { return filepath.Join(worktree, loopsdir.Name, "advisory") }
 
 // PutTicket writes the lane's ticket to <clone>/.loops/advisory/ticket.md.
-// It follows no symbolic link there.
 func (f *Files) PutTicket(worktree, body string) error {
+	return f.putLane(worktree, "ticket.md", body)
+}
+
+// putLane writes a file of the clone's .loops/advisory. It follows no symbolic
+// link there.
+func (f *Files) putLane(worktree, name, body string) error {
 	loops := filepath.Join(worktree, loopsdir.Name)
-	p := filepath.Join(ticketDir(worktree), "ticket.md")
+	p := filepath.Join(ticketDir(worktree), name)
 	if err := f.noLinks(loops, p); err != nil {
 		return err
 	}
@@ -117,8 +122,6 @@ func (f *Files) PutTicket(worktree, body string) error {
 	return write(p, body)
 }
 
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
-
 // AddFinding adds a "## <title>" section to findings/<ghsa>.md unless one
 // with that title is there. A lane wrote both texts, and the human reads them in
 // a terminal, so control characters are dropped, as in PutOut.
@@ -127,7 +130,7 @@ func (f *Files) AddFinding(ghsa, title, body string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	title = oneLine(backlog.CleanLine(title))
+	title = backlog.CleanWords(title)
 	if title == "" {
 		return "", errors.New("a finding needs a title")
 	}
@@ -145,7 +148,7 @@ func (f *Files) AddFinding(ghsa, title, body string) (string, error) {
 	}
 	head := "## " + title
 	for _, l := range strings.Split(string(old), "\n") {
-		if oneLine(l) == head {
+		if strings.Join(strings.Fields(l), " ") == head {
 			return p, nil
 		}
 	}

@@ -296,8 +296,11 @@ func TestProfileProbe(t *testing.T) {
 		return err, serr == nil
 	}
 
+	// A profile that ends is judged by what it did, not by its speed: the limit
+	// is far above what a busy machine needs, and no test waits for it.
+	const ample = 2 * time.Minute
 	t.Run("a clean profile lets the lane start", func(t *testing.T) {
-		err, started := probeLaneErr(t, "export FOO=bar\n", 5*time.Second)
+		err, started := probeLaneErr(t, "export FOO=bar\n", ample)
 		if err != nil || !started {
 			t.Fatalf("err %v started %v", err, started)
 		}
@@ -314,7 +317,7 @@ func TestProfileProbe(t *testing.T) {
 		"unsetprot": {"unset GIT_ALLOW_PROTOCOL\n", "GIT_ALLOW_PROTOCOL"},
 	} {
 		t.Run("refuses "+name, func(t *testing.T) {
-			err, started := probeLaneErr(t, tc.profile, 5*time.Second)
+			err, started := probeLaneErr(t, tc.profile, ample)
 			if err == nil || started {
 				t.Fatalf("err %v started %v", err, started)
 			}
@@ -326,9 +329,16 @@ func TestProfileProbe(t *testing.T) {
 
 	t.Run("a hanging profile is refused at the limit and leaves no process", func(t *testing.T) {
 		pidf := filepath.Join(t.TempDir(), "pid")
-		err, started := probeLaneErr(t, "sleep 300 &\necho $! > '"+pidf+"'\nsleep 300\n", 2*time.Second)
-		if err == nil || started || !strings.Contains(err.Error(), "profile") {
-			t.Fatalf("err %v started %v", err, started)
+		// On a busy machine the limit can pass before the profile has started
+		// its child: only then is a longer limit tried.
+		for _, limit := range []time.Duration{2 * time.Second, 10 * time.Second, 40 * time.Second} {
+			err, started := probeLaneErr(t, "sleep 300 &\necho $! > '"+pidf+"'\nsleep 300\n", limit)
+			if err == nil || started || !strings.Contains(err.Error(), "did not finish within") {
+				t.Fatalf("err %v started %v", err, started)
+			}
+			if b, rerr := os.ReadFile(pidf); rerr == nil && len(b) > 0 {
+				break
+			}
 		}
 		pid := childPID(t, pidf)
 		if !gone(pid) {

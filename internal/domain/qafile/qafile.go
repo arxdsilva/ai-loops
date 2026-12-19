@@ -19,6 +19,7 @@ const (
 	KindLane     Kind = "lane"     // <agent-id>.r<N>.md: one implementer's claims
 	KindQuality  Kind = "quality"  // quality.r<N>.md
 	KindSecurity Kind = "security" // security.r<N>.md
+	KindAttack   Kind = "attack"   // attack.r<N>.md: the attack on an advisory run's fix
 )
 
 // Roles that record the verdicts and send the loop-backs.
@@ -26,6 +27,7 @@ const (
 	RoleVerifier = "qa-verifier"
 	RoleQuality  = "qa-quality"
 	RoleSecurity = "qa-security"
+	RoleBypass   = "bypass-tester"
 )
 
 // Item is one heading: a claim (C<n>), a quality finding (Q<n>) or a
@@ -36,6 +38,7 @@ type Item struct {
 	Lane     string // quality and security: the owning lane id
 	Blocking bool   // security: blocking (false = note); lane claims: failed; quality: true
 	Title    string // the heading text after the id
+	Finding  string // attack findings: "bypass" or "missing"
 	flag     string // security: the blocking/note flag as written, "" when absent
 }
 
@@ -70,7 +73,12 @@ var (
 // and the pass come from the basename). It reads the templates' headings and
 // the shapes verifiers write in practice (bullets, table rows, free verdict
 // lines); a file with neither an item nor a Verdict line is an error.
-func Parse(file, content string) (Doc, error) {
+func Parse(file, content string) (Doc, error) { return ParseFor(file, content, true) }
+
+// ParseFor is Parse for a run that is, or is not, an advisory run. Only an
+// advisory run reads attack.r<N>.md as an attack, strictly; elsewhere the file
+// is a lane's, as it was before attacks existed.
+func ParseFor(file, content string, advisory bool) (Doc, error) {
 	base := path.Base(strings.ReplaceAll(file, "\\", "/"))
 	m := nameRe.FindStringSubmatch(base)
 	if m == nil {
@@ -79,6 +87,9 @@ func Parse(file, content string) (Doc, error) {
 	round, _ := strconv.Atoi(m[2])
 	if round < 1 {
 		return Doc{}, fmt.Errorf("%q: the round must be 1 or more", base)
+	}
+	if advisory && (m[1] == "attack" || m[1] == "qa-attack") {
+		return parseAttack(base, round, content)
 	}
 	d := Doc{Name: m[1], Round: round, Base: base, Kind: KindLane}
 	switch m[1] {
@@ -285,6 +296,8 @@ func (d Doc) Plan() Plan {
 		return d.findingsPlan(RoleQuality, "quality")
 	case KindSecurity:
 		return d.findingsPlan(RoleSecurity, "security")
+	case KindAttack:
+		return d.attackPlan()
 	}
 	var p Plan
 	var lanes []string

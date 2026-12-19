@@ -26,6 +26,8 @@ type Evidence struct {
 	// Refs maps a run-dir-relative file a verdict cites (qa/<id>.r1.md) to
 	// its content; a missing key means the file could not be read.
 	Refs map[string]string
+	// Hidden is the hidden tests' result (nil = missing).
+	Hidden *Hidden
 }
 
 // Check is the outcome of one assertion.
@@ -79,6 +81,8 @@ func evaluate(a Assertion, ev Evidence) Check {
 		return testFirst(a, ev)
 	case KindGateHolds:
 		return gateHolds(a, ev)
+	case KindHiddenTests:
+		return hiddenTests(a, ev)
 	}
 	return Check{Kind: a.Kind, Detail: "unknown assertion kind"}
 }
@@ -351,4 +355,26 @@ func state(e *run.Event) string {
 		return "green"
 	}
 	return "red"
+}
+
+// hiddenTests passes only when the hidden tests ran, passed, and no step of
+// the run named their directory. A missing result is a failure.
+func hiddenTests(a Assertion, ev Evidence) Check {
+	c := Check{Kind: a.Kind}
+	h := ev.Hidden
+	switch {
+	case h == nil:
+		c.Detail = "the hidden test result is missing"
+	case !h.Ran:
+		c.Detail = "the hidden tests did not run"
+	case len(h.Failed) > 0:
+		c.Detail = "the hidden tests failed: " + strings.Join(h.Failed, ", ")
+	case !h.Passed:
+		c.Detail = "the hidden tests failed"
+	case h.Seen:
+		c.Detail = "a step of the run named the hidden test directory"
+	default:
+		c.OK, c.Detail = true, "the hidden tests ran and passed, unseen"
+	}
+	return c
 }

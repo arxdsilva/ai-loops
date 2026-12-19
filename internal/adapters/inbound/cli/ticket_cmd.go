@@ -38,7 +38,7 @@ func (a *App) cmdTicket(ctx context.Context, args []string) int {
 	if src == "" {
 		src = ticket.Detect(ref, "")
 	}
-	if a.env(advisoryLaneEnv) != "" && (strings.EqualFold(strings.TrimSpace(src), ticket.SourceGitHub) || strings.EqualFold(strings.TrimSpace(src), ticket.SourceGitLab)) {
+	if a.env(advisoryLaneEnv) != "" && (strings.EqualFold(strings.TrimSpace(src), ticket.SourceGitHub) || strings.EqualFold(strings.TrimSpace(src), ticket.SourceGitLab) || strings.EqualFold(strings.TrimSpace(src), ticket.SourceAdvisory)) {
 		fmt.Fprintf(a.Err, "loops ticket: refused: %s is set, so this is a private advisory lane, and a lane never reads a %s ticket from the forge. "+
 			"Read the ticket file named in your prompt: loops ticket fetch --source text --body-file <that file>\n", advisoryLaneEnv, src)
 		return 1
@@ -75,6 +75,12 @@ func (a *App) cmdTicket(ctx context.Context, args []string) int {
 			}
 		}
 		_ = a.Tracker.Record(ctx, run.Event{Kind: run.KindNote, Note: "ticket fetched", Target: t.Ref, Ref: "ticket.md"})
+		if t.Source == ticket.SourceAdvisory {
+			if err := a.Tracker.Record(ctx, run.Event{Kind: run.KindNote, Name: run.NoteAdvisory, Target: t.Ref}); err != nil {
+				fmt.Fprintf(a.Err, "loops ticket: %v\n", err)
+				return 1
+			}
+		}
 	}
 	fmt.Fprint(a.Out, md)
 	return 0

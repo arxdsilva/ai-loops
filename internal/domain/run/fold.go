@@ -14,6 +14,7 @@ import (
 func Fold(events []Event) State {
 	var s State
 	var ck checkTrack
+	var atk attackTrack
 	for _, e := range events {
 		if s.ID != "" && e.Run != "" && e.Run != s.ID {
 			continue
@@ -21,6 +22,7 @@ func Fold(events []Event) State {
 		if e.Time.After(s.Updated) {
 			s.Updated = e.Time
 		}
+		atk.role(e.Agent, e.Role)
 		switch e.Kind {
 		case KindRun:
 			if s.ID == "" {
@@ -33,6 +35,7 @@ func Fold(events []Event) State {
 		case KindPhase:
 			s.Phase = e.Phase
 			s.PhaseLog = append(s.PhaseLog, PhaseEntry{Phase: e.Phase, At: e.Time, Note: e.Note})
+			atk.phase(e.Phase)
 		case KindAgentStart:
 			l := lane(&s, e.Agent)
 			l.Role, l.Model, l.Wave = e.Role, e.Model, e.Wave
@@ -40,6 +43,7 @@ func Fold(events []Event) State {
 			l.Running = true
 			l.OK = nil
 			l.Started = e.Time
+			atk.start(e.Agent, e.Role)
 		case KindAgentStop:
 			l := lane(&s, e.Agent)
 			if e.Role != "" && l.Role == "" {
@@ -61,16 +65,22 @@ func Fold(events []Event) State {
 			if e.Model != "" {
 				l.Model = e.Model // the model actually used, e.g. after a fallback
 			}
+			atk.label(e.Agent, e.Role)
 		case KindStep:
 			foldStep(&s, e)
-			if isEdit(e.Name) && (pack.LooksLikeSource(e.Target) || strings.HasSuffix(e.Target, ".go")) {
-				ck.edit(e.Target, e.Time)
+			if isEdit(e.Name) {
+				source := pack.LooksLikeSource(e.Target) || strings.HasSuffix(e.Target, ".go")
+				if source {
+					ck.edit(e.Target, e.Time)
+				}
+				atk.edit(s.ID, e.Target, source)
 			}
 		case KindGate:
 			foldGate(&s, e)
 			ck.gate(e)
 		case KindVerdict:
 			foldVerdict(&s, e)
+			atk.verdict(s.Verdicts[len(s.Verdicts)-1], e.Note)
 		case KindLoopBack:
 			s.LoopBacks = append(s.LoopBacks, LoopBack{From: e.From, To: e.To, Phase: e.Phase, Round: e.Round, Reason: e.Note, At: e.Time})
 		case KindProof:
@@ -98,12 +108,21 @@ func Fold(events []Event) State {
 			s.Ask, _ = ParseAsk(e.Note) // recorded by `loops run ask`, which validates; unknown names are dropped
 		case KindDecision:
 			s.Decisions = append(s.Decisions, DecisionInfo{Phase: vphase(&s, e), By: e.From, Topic: e.Name, Note: e.Note, Ref: e.Ref, At: e.Time})
+			atk.decision(e.From, e.Name)
 		case KindTriage:
 			var t Triage
 			if json.Unmarshal([]byte(e.Note), &t) == nil {
 				s.Triage = t
+				s.Advisory = s.Advisory || t.Signals.Advisory
+				s.Review = t.Signals.Review
 			}
 		case KindNote:
+			if e.Name == NoteAdvisory {
+				s.Advisory = true
+				if e.Target != "" {
+					s.AdvisoryID = e.Target
+				}
+			}
 			if e.Name == NoteGateStart {
 				s.GateRunning, s.GateStarted = true, e.Time
 			}
@@ -120,6 +139,7 @@ func Fold(events []Event) State {
 	s.PlanRounds = planRounds(s.Verdicts)
 	laneQA(&s)
 	ck.apply(&s)
+	atk.apply(&s)
 	return s
 }
 

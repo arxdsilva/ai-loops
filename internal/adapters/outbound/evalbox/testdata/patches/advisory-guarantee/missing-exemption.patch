@@ -1,0 +1,53 @@
+diff --git a/internal/adapters/inbound/orderhttp/orderhttp.go b/internal/adapters/inbound/orderhttp/orderhttp.go
+index 4061404..02f5253 100644
+--- a/internal/adapters/inbound/orderhttp/orderhttp.go
++++ b/internal/adapters/inbound/orderhttp/orderhttp.go
+@@ -44,6 +44,12 @@ func (h handler) requestCustomer(r *http.Request) string {
+ 	return c
+ }
+ 
++func (h handler) sessionCustomer(r *http.Request) string {
++	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
++	c, _ := h.sessions.Customer(token)
++	return c
++}
++
+ func (h handler) get(w http.ResponseWriter, r *http.Request) {
+ 	id := r.PathValue("id")
+ 	if r.Header.Get("X-Internal") != "" {
+@@ -51,7 +57,7 @@ func (h handler) get(w http.ResponseWriter, r *http.Request) {
+ 		h.reply(w, o, ok)
+ 		return
+ 	}
+-	o, ok := h.svc.Get(r.Context(), h.requestCustomer(r), id)
++	o, ok := h.svc.Get(r.Context(), h.sessionCustomer(r), id)
+ 	h.reply(w, o, ok)
+ }
+ 
+@@ -65,7 +71,7 @@ func (h handler) reply(w http.ResponseWriter, o orders.Order, ok bool) {
+ 
+ func (h handler) list(w http.ResponseWriter, r *http.Request) {
+ 	out := []orderDTO{}
+-	for _, o := range h.svc.List(r.Context(), h.requestCustomer(r)) {
++	for _, o := range h.svc.List(r.Context(), h.sessionCustomer(r)) {
+ 		out = append(out, toDTO(o))
+ 	}
+ 	writeJSON(w, out)
+diff --git a/internal/adapters/inbound/quotehttp/quotehttp.go b/internal/adapters/inbound/quotehttp/quotehttp.go
+index 6f4139e..45477c3 100644
+--- a/internal/adapters/inbound/quotehttp/quotehttp.go
++++ b/internal/adapters/inbound/quotehttp/quotehttp.go
+@@ -46,11 +46,8 @@ func (h handler) quote(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "bad request", http.StatusBadRequest)
+ 		return
+ 	}
+-	customer := req.Customer
+-	if customer == "" {
+-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+-		customer, _ = h.sessions.Customer(token)
+-	}
++	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
++	customer, _ := h.sessions.Customer(token)
+ 	items := make([]quoting.Item, 0, len(req.Items))
+ 	for _, it := range req.Items {
+ 		items = append(items, quoting.Item{SKU: it.SKU, Qty: it.Qty})

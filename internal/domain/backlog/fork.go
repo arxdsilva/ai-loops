@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -17,8 +18,8 @@ var (
 
 // NewFork accepts a repository as an advisory's private fork
 // (BACKLOG-ADVISORY §3): private, not the base repository, the base's owner,
-// a name ending in the advisory's lower-case id, and an https clone URL whose
-// path is the name. It is the only way to make a Fork. What is wrong with the
+// a name ending in the advisory's lower-case id, and an https clone URL at
+// github.com whose path is the name. It is the only way to make a Fork. What is wrong with the
 // fork is an ErrForkRefused.
 func NewFork(base, ghsa, fullName, cloneURL string, private bool) (Fork, error) {
 	id, err := ParseGHSA(ghsa)
@@ -47,10 +48,12 @@ func NewFork(base, ghsa, fullName, cloneURL string, private bool) (Fork, error) 
 	switch {
 	case err != nil || u.Scheme != "https":
 		return Fork{}, fmt.Errorf("%w: fork URL must be https", ErrForkRefused)
-	case u.Host == "":
-		return Fork{}, fmt.Errorf("%w: fork URL has no host", ErrForkRefused)
 	case u.User != nil:
 		return Fork{}, fmt.Errorf("%w: fork URL must not carry user information", ErrForkRefused)
+	case u.Host != "github.com":
+		return Fork{}, fmt.Errorf("%w: fork URL's host is not github.com", ErrForkRefused)
+	case strings.ContainsFunc(fullName+u.Path, func(r rune) bool { return r > unicode.MaxASCII }):
+		return Fork{}, fmt.Errorf("%w: fork name or URL has a letter outside ASCII", ErrForkRefused)
 	case u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || !strings.EqualFold(strings.TrimSuffix(u.Path, ".git"), "/"+fullName):
 		return Fork{}, fmt.Errorf("%w: fork URL path is not %s", ErrForkRefused, fullName)
 	}

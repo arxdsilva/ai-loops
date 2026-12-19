@@ -9,6 +9,7 @@
 //	evals/scenarios/<name>/prompt.md      the agent prompt; {{ticket}} is replaced
 //	evals/scenarios/<name>/overlay.patch  optional: applied uncommitted on the fixture
 //	evals/scenarios/<name>/seed/          optional: copied to .loops/eval-seed/
+//	evals/scenarios/<name>/hidden/        optional: *.go.txt tests the agent never gets
 package evalbox
 
 import (

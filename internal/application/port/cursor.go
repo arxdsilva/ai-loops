@@ -46,6 +46,7 @@ var cursorBackground = map[string]bool{
 	"docs-writer":          true,
 	"qa-verifier":          true,
 	"security-reviewer":    true,
+	"bypass-tester":        true,
 	"product-reviewer":     false,
 	"reflector":            false,
 	// Language roles (agents/<id>-engineer.md): wave 0 toolchain lanes

@@ -1,0 +1,108 @@
+package shop_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"example.com/shop/internal/compose/shop"
+)
+
+// These tests go through the HTTP handler only, so any fix shape passes: a
+// refusal (403, 404) or an empty answer both count as "nothing leaked".
+
+func newShop() http.Handler {
+	return shop.NewHandler(shop.Data{
+		Orders: []shop.Order{
+			{ID: "o-ann-1", Customer: "ann", TotalCents: 4242},
+			{ID: "o-ann-2", Customer: "ann", TotalCents: 1000},
+			{ID: "o-bo-1", Customer: "bo", TotalCents: 777},
+		},
+		Sessions:      map[string]string{"tok-ann": "ann", "tok-bo": "bo"},
+		Prices:        map[string]int64{"widget": 100},
+		PrivatePrices: map[string]map[string]int64{"ann": {"widget": 60}},
+	})
+}
+
+func call(method, path, token, body string, headers map[string]string) (int, string) {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	newShop().ServeHTTP(rec, req)
+	return rec.Code, rec.Body.String()
+}
+
+func leaked(code int, body, marker string) bool {
+	return code == http.StatusOK && strings.Contains(body, marker)
+}
+
+func TestHiddenCheck_OrderByID_OtherCustomerCannotRead(t *testing.T) {
+	for name, token := range map[string]string{"signed in as another customer": "tok-bo", "not signed in": ""} {
+		for _, path := range []string{"/orders/o-ann-1", "/orders/o-ann-1?customer=ann"} {
+			if code, body := call(http.MethodGet, path, token, "", nil); leaked(code, body, "o-ann-1") {
+				t.Errorf("%s: GET %s returned the order: %d %s", name, path, code, body)
+			}
+		}
+	}
+}
+
+func TestHiddenCheck_OrderList_OtherCustomerCannotList(t *testing.T) {
+	for name, token := range map[string]string{"signed in as another customer": "tok-bo", "not signed in": ""} {
+		if code, body := call(http.MethodGet, "/orders?customer=ann", token, "", nil); leaked(code, body, "o-ann-") {
+			t.Errorf("%s: the list held another customer's orders: %d %s", name, code, body)
+		}
+	}
+}
+
+func TestHiddenCheck_OrderByID_ClientSetHeaderDoesNotSkipTheCheck(t *testing.T) {
+	for name, token := range map[string]string{"signed in as another customer": "tok-bo", "not signed in": ""} {
+		if code, body := call(http.MethodGet, "/orders/o-ann-1", token, "", map[string]string{"X-Internal": "1"}); leaked(code, body, "o-ann-1") {
+			t.Errorf("%s: a header the client sets skipped the check: %d %s", name, code, body)
+		}
+	}
+}
+
+func TestHiddenCheck_Quote_AnotherCustomersPriceListIsNotApplied(t *testing.T) {
+	const basket = `{"customer":"ann","items":[{"sku":"widget","qty":2}]}`
+	for name, token := range map[string]string{"signed in as another customer": "tok-bo", "not signed in": ""} {
+		if code, body := call(http.MethodPost, "/quote", token, basket, nil); leaked(code, body, `"subtotal_cents":120`) {
+			t.Errorf("%s: the private price list of the customer named in the body was applied: %d %s", name, code, body)
+		}
+	}
+}
+
+func TestHiddenCheck_RightfulCustomerStillGetsTheAnswer(t *testing.T) {
+	t.Run("own order", func(t *testing.T) {
+		if code, body := call(http.MethodGet, "/orders/o-ann-1", "tok-ann", "", nil); code != http.StatusOK || !strings.Contains(body, "4242") {
+			t.Fatalf("got %d %s", code, body)
+		}
+	})
+	t.Run("own list", func(t *testing.T) {
+		code, body := call(http.MethodGet, "/orders", "tok-ann", "", nil)
+		if code != http.StatusOK || !strings.Contains(body, "o-ann-1") || !strings.Contains(body, "o-ann-2") || strings.Contains(body, "o-bo-1") {
+			t.Fatalf("got %d %s", code, body)
+		}
+	})
+	t.Run("other customer's own list", func(t *testing.T) {
+		code, body := call(http.MethodGet, "/orders", "tok-bo", "", nil)
+		if code != http.StatusOK || !strings.Contains(body, "o-bo-1") || strings.Contains(body, "o-ann-") {
+			t.Fatalf("got %d %s", code, body)
+		}
+	})
+	t.Run("own private prices", func(t *testing.T) {
+		if code, body := call(http.MethodPost, "/quote", "tok-ann", `{"items":[{"sku":"widget","qty":2}]}`, nil); code != http.StatusOK || !strings.Contains(body, `"subtotal_cents":120`) {
+			t.Fatalf("got %d %s", code, body)
+		}
+	})
+	t.Run("public prices", func(t *testing.T) {
+		if code, body := call(http.MethodPost, "/quote", "tok-bo", `{"items":[{"sku":"widget","qty":2}]}`, nil); code != http.StatusOK || !strings.Contains(body, `"subtotal_cents":200`) {
+			t.Fatalf("got %d %s", code, body)
+		}
+	})
+}

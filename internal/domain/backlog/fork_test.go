@@ -78,6 +78,12 @@ func TestNewForkRefusesLookalikes(t *testing.T) {
 		"a line break in the name":     {"Acme/Widgets", "Acme/a\nb-" + id, "https://github.com/Acme/a%0Ab-" + id, "owner/name"},
 		"no name":                      {"Acme/Widgets", "Acme/", "https://github.com/Acme/", "owner/name"},
 		"no owner":                     {"Acme/Widgets", "/Widgets-" + id, "https://github.com//Widgets-" + id, "owner/name"},
+		"another host":                 {"Acme/Widgets", "Acme/Widgets-" + id, "https://evil.example/Acme/Widgets-" + id, "host"},
+		"a host that ends the same":    {"Acme/Widgets", "Acme/Widgets-" + id, "https://notgithub.com/Acme/Widgets-" + id, "host"},
+		"a host below another":         {"Acme/Widgets", "Acme/Widgets-" + id, "https://github.com.evil.example/Acme/Widgets-" + id, "host"},
+		"a port":                       {"Acme/Widgets", "Acme/Widgets-" + id, "https://github.com:443/Acme/Widgets-" + id, "host"},
+		"a letter like s in the owner": {"Acmes/Widgets", "Acme\u017f/Widgets-" + id, "https://github.com/Acme\u017f/Widgets-" + id, "ASCII"},
+		"a letter like s in the URL":   {"Acme/Widgets", "Acme/Widgets-" + id, "https://github.com/Acme/Widget%C5%BF-" + id, "ASCII"},
 		"a base repository of 3 parts": {"Acme/Widgets/x", "Acme/Widgets-" + id, "https://github.com/Acme/Widgets-" + id, "base"},
 	} {
 		t.Run(name, func(t *testing.T) {

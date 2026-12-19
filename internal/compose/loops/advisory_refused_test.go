@@ -31,6 +31,8 @@ func TestAdvisoryUnsafeFilesHandOver(t *testing.T) {
 			t.Setenv("REC_OUTSIDE", key)
 			bad, next := testAdvs[advDone].id, testAdvs[advCrash].id
 			w.initAdvisory("--only", bad+","+next)
+			c := w.contain()
+			defer func() { c.check(map[string]int{next: 1}); w.noSecret() }()
 			code, out, errs := w.adv("run")
 			if code != 0 {
 				t.Fatalf("run exit %d\n%s%s\nlog:\n%s", code, out, errs, w.laneLog(1))

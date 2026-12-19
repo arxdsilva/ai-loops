@@ -55,7 +55,10 @@ type Ticket struct {
 }
 
 // service fetches tickets.
-type service struct{ issues Issues }
+type service struct {
+	issues     Issues
+	advisories Advisories // nil = an advisory cannot be fetched
+}
 
 // New builds a service.
 func New(issues Issues) *service { return &service{issues: issues} }
@@ -70,6 +73,8 @@ func Detect(ref, remoteURL string) string {
 	switch {
 	case ref == "":
 		return SourceText
+	case detectAdvisory(ref):
+		return SourceAdvisory
 	case strings.Contains(low, "linear.app"):
 		return SourceLinear
 	case strings.Contains(low, "github.com"):
@@ -92,9 +97,14 @@ func Detect(ref, remoteURL string) string {
 // it); Fetch only parses it.
 func (s *service) Fetch(ctx context.Context, source, ref, body string) (Ticket, error) {
 	switch source {
+	case SourceAdvisory:
+		return s.fetchAdvisory(ctx, ref)
 	case SourceGitHub, SourceGitLab:
 		if strings.TrimSpace(ref) == "" {
 			return Ticket{}, fmt.Errorf("ticket: %s needs a ref", source)
+		}
+		if looksAdvisory(strings.TrimSpace(ref)) {
+			return Ticket{}, fmt.Errorf("ticket: %q names an advisory, not an issue: give exactly %s", ref, advisoryForm)
 		}
 		var raw []byte
 		var err error
@@ -210,6 +220,9 @@ func Criteria(body string) []string {
 
 // Markdown renders t as ticket.md.
 func Markdown(t Ticket) string {
+	if t.Source == SourceAdvisory {
+		return advisoryMarkdown(t)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", t.Title)
 	ref := t.Ref

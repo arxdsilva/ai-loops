@@ -1,6 +1,7 @@
 package evalbox
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -29,6 +30,19 @@ func (Runs) Read(runDir, rel string) (string, bool) {
 	}
 	b, err := os.ReadFile(filepath.Join(runDir, rel))
 	return string(b), err == nil
+}
+
+// Write saves body as runDir/rel. rel must stay inside the run directory.
+func (Runs) Write(runDir, rel, body string) error {
+	rel = filepath.FromSlash(rel)
+	if !filepath.IsLocal(rel) {
+		return fmt.Errorf("evalbox: %q leaves the run directory", rel)
+	}
+	p := filepath.Join(runDir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(body), 0o644)
 }
 
 // LatestPlan returns the plan.v<N>.md with the highest N, or "".

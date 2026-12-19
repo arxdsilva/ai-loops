@@ -52,7 +52,7 @@ func (e evaluator) service(o cli.EvalOptions) *evalrun.Service {
 		evalbox.Sandbox{Fixture: filepath.Join(d, "fixture")},
 		evalbox.Agent{Template: o.Agent, Plugin: e.plugin(d), Budget: o.Budget, Out: o.Log},
 		evalbox.Runs{},
-	)
+	).WithHidden(evalbox.Hidden{})
 	svc.Keep = o.Keep
 	return svc
 }

@@ -28,7 +28,9 @@ func newLane(t *testing.T) lane {
 	t.Helper()
 	w := newWorld(t)
 	l := lane{world: w, main: filepath.Join(w.tmp, "main")}
-	git(t, w.tmp, "clone", "--quiet", w.baseBare, l.main)
+	// No template: its hook is there to test Clone, and macOS takes seconds to
+	// start each newly written script.
+	git(t, w.tmp, "clone", "--quiet", "--template=", w.baseBare, l.main)
 	l.repo = NewPrivate(l.main)
 	l.dir = w.clone(t)
 	var err error
@@ -695,6 +697,7 @@ var keysAllowed = [][2]string{
 	{"color.ui", "always"}, {"color.status", "always"}, {"color.diff", "always"}, {"color.status.untracked", "red"}, {"color.diff.meta", "red"},
 	{"user.name", "x"}, {"user.email", "x@example.com"}, {"lfs.repositoryformatversion", "0"},
 	{"branch.x.remote", "origin"}, {"branch.y.remote", "."}, {"branch.x.merge", "refs/heads/x"}, {"branch.x.rebase", "true"}, {"branch.x.description", "x"},
+	{"branch.x.vscode-merge-base", "origin/main"}, {"branch.x.github-pr-owner-number", "acme#widget#12"},
 }
 
 // keysRefused could run a program, redirect git, or hide files or commits.
@@ -707,6 +710,7 @@ var keysRefused = []string{
 	// Redirection.
 	"core.worktree", "include.path", "includeIf.gitdir:/.path", "url.x.insteadOf", "url.x.pushInsteadOf", "remote.origin.pushurl", "remote.origin.proxy",
 	"remote.origin.mirror", "remote.x.url", "remote.pushDefault", "branch.x.pushRemote", "http.proxy", "http.x.extraHeader", "safe.directory", "protocol.allow",
+	"remote.origin.gh-resolved", "remote.x.gh-resolved",
 	"extensions.worktreeConfig", "extensions.partialClone", "extensions.refStorage", "extensions.objectFormat",
 	// Hidden files or commits.
 	"core.excludesFile", "core.attributesFile", "core.sparseCheckout", "core.sparseCheckoutCone", "core.checkStat", "core.trustctime", "core.untrackedCache",
@@ -714,6 +718,7 @@ var keysRefused = []string{
 	"i18n.logOutputEncoding", "log.excludeDecoration", "fetch.pruneTags", "gc.pruneExpire", "transfer.hideRefs", "push.followTags", "rerere.autoUpdate",
 	// Names that only look like allowed ones.
 	"advice.x.y", "color.x.y.z", "colour.ui", "core.x.autocrlf", "pull.x.ff", "branch.remote", "user.x.name", "lfs.url",
+	"branch.vscode-merge-base", "remote.origin.vscode-merge-base", "core.vscode-merge-base", "remote.origin.github-pr-owner-number",
 }
 
 func TestConfigKeys(t *testing.T) {

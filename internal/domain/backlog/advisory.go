@@ -21,16 +21,27 @@ const (
 // DefaultTriageDir holds the verdict files unless told otherwise.
 const DefaultTriageDir = ".loops/advisories"
 
-var ghsaRE = regexp.MustCompile(`^(?i:ghsa)-[a-zA-Z0-9]{4}-[a-zA-Z0-9]{4}-[a-zA-Z0-9]{4}$`)
+// ghsaRE writes both cases out: (?i) also takes letters that only fold to
+// ASCII, such as U+017F for "s".
+var ghsaRE = regexp.MustCompile(`^[Gg][Hh][Ss][Aa]-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$`)
 
-// ParseGHSA checks an advisory id in any letter case and returns it as
-// GitHub writes it: "GHSA-" and then lower case.
+// ParseGHSA is CanonicalGHSA of s without the space around it.
 func ParseGHSA(s string) (string, error) {
 	s = strings.TrimSpace(s)
-	if !ghsaRE.MatchString(s) {
+	id, ok := CanonicalGHSA(s)
+	if !ok {
 		return "", fmt.Errorf("%q is not a GHSA id (GHSA-xxxx-xxxx-xxxx)", s)
 	}
-	return "GHSA-" + strings.ToLower(s[5:]), nil
+	return id, nil
+}
+
+// CanonicalGHSA is an advisory id, given in any letter case and with nothing
+// around it, as GitHub writes it: "GHSA-" and then lower case.
+func CanonicalGHSA(s string) (id string, ok bool) {
+	if !ghsaRE.MatchString(s) {
+		return "", false
+	}
+	return "GHSA-" + strings.ToLower(s[5:]), true
 }
 
 // AdvisoryRef is the only name a command takes for an advisory.
@@ -59,7 +70,7 @@ func SeverityRank(s string) int {
 
 // Normalize defaults and checks the advisory knobs. It returns a copy.
 func (a AdvisorySettings) Normalize() (AdvisorySettings, error) {
-	out := AdvisorySettings{TriageDir: a.TriageDir}
+	out := AdvisorySettings{TriageDir: a.TriageDir, RunReporterCode: a.RunReporterCode}
 	if out.TriageDir == "" {
 		out.TriageDir = DefaultTriageDir
 	}
@@ -340,6 +351,7 @@ func (s *State) Clone() *State {
 		if it.Advisory != nil {
 			ad := *it.Advisory
 			ad.Reports = slices.Clone(ad.Reports)
+			ad.Accepted, ad.Review = slices.Clone(ad.Accepted), slices.Clone(ad.Review)
 			it.Advisory = &ad
 		}
 		c.Items[i] = it
@@ -383,6 +395,7 @@ func (s *State) SyncAdvisories(p Plan, now time.Time) SyncResult {
 			it.refresh(q)
 		case it.Status == Queued && it.Lanes > 0:
 			it.Status, it.Updated = Skipped, now
+			it.Advisory.Ruling = ""
 			it.Note = "left the queue after a lane worked on it: " + leftReason(skipOf[g])
 		case it.Status == Queued:
 			res.Dropped++

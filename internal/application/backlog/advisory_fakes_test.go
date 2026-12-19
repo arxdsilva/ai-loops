@@ -1,6 +1,7 @@
 package backlog
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/arxdsilva/ai-loops/internal/domain/backlog"
+	"github.com/arxdsilva/ai-loops/internal/domain/run"
 )
 
 const (
@@ -114,6 +116,7 @@ type fakeSource struct {
 	log    *callLog
 	list   []backlog.Advisory
 	err    error
+	branch error // of DefaultBranch alone
 	states []string
 }
 
@@ -123,7 +126,7 @@ func (f *fakeSource) Repo(context.Context) (string, error) {
 }
 func (f *fakeSource) DefaultBranch(context.Context, string) (string, error) {
 	f.log.add("source.branch")
-	return "main", f.err
+	return "main", cmp.Or(f.err, f.branch)
 }
 func (f *fakeSource) Advisories(_ context.Context, _ string, states []string) ([]backlog.Advisory, error) {
 	f.log.add("source.list")
@@ -143,6 +146,7 @@ type fakeFork struct {
 	readyAt  time.Time
 	creates  int
 	branches map[string]string
+	homes    map[string]string // the fork of each branch
 	prs      []ForkPR
 	pushes   int
 	// fail fails a call by name; hook runs at "<call>:before" and
@@ -229,7 +233,7 @@ func (f *fakeFork) Create(ctx context.Context, _, ghsa string) error {
 	f.at("create:after")
 	return nil
 }
-func (f *fakeFork) Push(ctx context.Context, _ backlog.Fork, _, sha, branch string) error {
+func (f *fakeFork) Push(ctx context.Context, fk backlog.Fork, _, sha, branch string) error {
 	if err := f.call(ctx, "push"); err != nil {
 		return err
 	}
@@ -237,6 +241,7 @@ func (f *fakeFork) Push(ctx context.Context, _ backlog.Fork, _, sha, branch stri
 	cur, ok := f.branches[branch]
 	if !ok {
 		f.branches[branch] = sha
+		f.homes[branch] = fk.Name()
 	}
 	f.pushes++
 	f.mu.Unlock()
@@ -442,19 +447,23 @@ func (c *advClock) Sleep(ctx context.Context, d time.Duration) error {
 }
 
 type advRig struct {
-	svc    *AdvisoryService
-	log    *callLog
-	store  *advStore
-	src    *fakeSource
-	fork   *fakeFork
-	clones *fakeClones
-	repo   *fakeRepo
-	files  *fakeFiles
-	lanes  *fakeLanes
-	agent  *fakeAgent
-	clock  *advClock
-	wmu    sync.Mutex
-	warns  []string
+	svc     *AdvisoryService
+	log     *callLog
+	store   *advStore
+	src     *fakeSource
+	fork    *fakeFork
+	clones  *fakeClones
+	repo    *fakeRepo
+	files   *fakeFiles
+	commits *fakeCommits
+	pulls   *fakePulls
+	notes   *fakeNotes
+	direct  *fakeDirect
+	lanes   *fakeLanes
+	agent   *fakeAgent
+	clock   *advClock
+	wmu     sync.Mutex
+	warns   []string
 }
 
 func adv(ghsa, title, severity string, day int) backlog.Advisory {
@@ -471,7 +480,7 @@ func newAdvRig(t *testing.T) *advRig {
 	store := &advStore{log: log, held: map[int]bool{}}
 	r := &advRig{log: log, clock: clock, store: store,
 		src:    &fakeSource{log: log, list: []backlog.Advisory{adv(gA, titleA, "high", 2)}},
-		fork:   &fakeFork{log: log, store: store, clock: clock, forks: map[string]bool{}, branches: map[string]string{}, fail: map[string]error{}},
+		fork:   &fakeFork{log: log, store: store, clock: clock, forks: map[string]bool{}, branches: map[string]string{}, homes: map[string]string{}, fail: map[string]error{}},
 		clones: &fakeClones{log: log, present: map[string]bool{}},
 		repo: &fakeRepo{log: log, tag: "v1.2.3", work: backlog.BranchWork{Head: "head1",
 			Commits: []backlog.Commit{{SHA: "c1", Message: "fix(security): enforce field ACL on select\n\nBody."}, {SHA: "head1", Message: "test: cover it"}},
@@ -479,18 +488,25 @@ func newAdvRig(t *testing.T) *advRig {
 		files: &fakeFiles{log: log, verdicts: map[string]string{gA: "Verdict: NOT-FIXED\nVectors: " + vectorA + "\nFix brief: check it\n"},
 			tickets: map[string]string{}, findings: map[string][]string{}, outs: map[string]outDoc{},
 			out: "## Tests\nTestFieldACL\n\n## Vectors\nrefused with 400\n\n## Reporter draft\nThank you, a fix is ready.\n"},
-		lanes: &fakeLanes{refs: map[string]string{}}}
-	r.agent = &fakeAgent{lanes: r.lanes, outcome: func(string) (backlog.LaneRun, error) {
-		return backlog.LaneRun{Dir: "/run", Events: events("done", ""), PRBody: "Field access is now enforced."}, nil
-	}}
-	r.svc = NewAdvisory(AdvisoryDeps{Store: store, Source: r.src, Fork: r.fork, Clones: r.clones, Repo: r.repo,
-		Files: r.files, Agent: r.agent, Lanes: r.lanes, Clock: clock})
+		commits: &fakeCommits{log: log, files: map[string]string{"a_test.go": "func TestFieldACL(t *testing.T) {}\n"}},
+		lanes:   &fakeLanes{refs: map[string]string{attackRef: attackDoc(1, "VERIFIED", "None.")}}}
+	r.agent = &fakeAgent{lanes: r.lanes, outcome: laneEnds("done", "", "Field access is now enforced.")}
+	r.pulls = &fakePulls{log: log, fork: r.fork}
+	r.notes = &fakeNotes{log: log, notes: map[string]string{}}
+	r.direct = &fakeDirect{log: log, bases: map[string]string{}}
+	r.svc = NewAdvisory(r.deps())
 	r.svc.Warn = func(f string, a ...any) {
 		r.wmu.Lock()
 		r.warns = append(r.warns, fmt.Sprintf(f, a...))
 		r.wmu.Unlock()
 	}
 	return r
+}
+
+func (r *advRig) deps() AdvisoryDeps {
+	return AdvisoryDeps{Store: r.store, Source: r.src, Fork: r.fork, Clones: r.clones, Repo: r.repo,
+		Files: r.files, Agent: r.agent, Lanes: r.lanes, Clock: r.clock, Commits: r.commits,
+		Pulls: r.pulls, Notes: r.notes, Direct: r.direct}
 }
 
 func (r *advRig) init(t *testing.T) {
@@ -546,9 +562,180 @@ func (r *advRig) forkCalls() []string {
 func (r *advRig) writes() []string { return r.log.with("create@", "push@", "openpr@") }
 
 func laneEnds(outcome, pr, body string) func(string) (backlog.LaneRun, error) {
-	return func(string) (backlog.LaneRun, error) {
-		return backlog.LaneRun{Dir: "/run", Events: events(outcome, pr), PRBody: body}, nil
+	return func(string) (backlog.LaneRun, error) { return laneRun(laneMap, outcome, pr, body), nil }
+}
+
+// laneMap is the surface map of a lane that fixed all it found.
+const laneMap = `# Surface map
+
+Guarantee: a caller reads only the fields they may see
+Root cause: the field list is built from the request and never checked
+
+## Passes
+| pass | angle | searched | added |
+|---|---|---|---|
+| P1 | guarantee | every reader of the field list | S1 |
+| P2 | root-cause | lists built from the request | S2, S3 |
+| P3 | data | every place that returns a row | none |
+| P4 | entry-points | all routes | none |
+| P5 | history | git log of the field check | none |
+
+## Surface
+| id | kind | where | form | state | evidence |
+|---|---|---|---|---|---|
+| S1 | entry | a.go:4 | select | fixed | a_test.go::TestFieldACL |
+| S2 | pattern | b.go:9 | group | safe | the list is a constant |
+| S3 | pattern | c.go:7 | sort | safe | the list is a constant |
+
+Exemptions: none - grep for trusted callers
+`
+
+// residualMap is laneMap with the given rows left as residuals.
+func residualMap(ids ...string) string {
+	m := laneMap
+	for _, id := range ids {
+		for _, row := range strings.Split(laneMap, "\n") {
+			if strings.HasPrefix(row, "| "+id+" ") {
+				m = strings.Replace(m, row, strings.Replace(row, "safe | the list is a constant", "residual | a caller can still name any field through "+id, 1), 1)
+			}
+		}
 	}
+	return m
+}
+
+func attackDoc(round int, verdict, findings string) string {
+	return fmt.Sprintf("# Attack r%d\n\nAgent: qa-attack | Role: bypass-tester | Round: %d\nRan against: read only: no service\n\n## Own search\n- guarantee: grep of the readers: three places\n\n## Attempts\n- select, anonymous: refused\n\n## Findings\n%s\n\nVerdict: %s\n",
+		round, round, findings, verdict)
+}
+
+const attackRef = "qa/attack.r1.md"
+
+// laneRun is a lane's run with that surface map: an approved plan, a VERIFIED
+// attack on the map, then extra.
+func laneRun(surfaceMap, outcome, pr, body string, extra ...run.Event) backlog.LaneRun {
+	judged := []run.Event{
+		{Kind: run.KindNote, Name: run.NoteAdvisory},
+		{Kind: run.KindVerdict, Name: "plan", Status: run.StatusApprove, Round: 1},
+		{Kind: run.KindVerdict, Name: "attack", Status: run.StatusVerified, Round: 1, Ref: attackRef, Note: "map:" + backlog.SurfaceSHA(surfaceMap)},
+	}
+	return backlog.LaneRun{Dir: "/run", Events: events(outcome, pr, append(judged, extra...)...), PRBody: body, Surface: surfaceMap}
+}
+
+// fakeCommits holds the files of the judged commit by path.
+type fakeCommits struct {
+	log   *callLog
+	mu    sync.Mutex
+	files map[string]string
+	// absent are the commits the clone lacks.
+	absent map[string]bool
+	err    error
+}
+
+func (f *fakeCommits) FileAt(_ context.Context, dir, sha, path string) (string, bool, error) {
+	f.log.add("fileat:" + dir + ":" + sha + ":" + path)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return "", false, f.err
+	}
+	text, ok := f.files[path]
+	return text, ok, nil
+}
+
+func (f *fakeCommits) Has(_ context.Context, dir, sha string) (bool, error) {
+	f.log.add("has:" + dir + ":" + sha)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.absent[sha], f.err
+}
+
+// fakePulls lists the fork's open pull requests: those the fake fork opened,
+// from a branch that is there, and then the reporter's.
+type fakePulls struct {
+	log   *callLog
+	fork  *fakeFork
+	mu    sync.Mutex
+	list  []backlog.ForkPull
+	err   error
+	calls int
+	hook  func(call int) // before each answer
+}
+
+func (f *fakePulls) OpenPulls(_ context.Context, fk backlog.Fork) ([]backlog.ForkPull, error) {
+	f.log.add("pulls")
+	f.mu.Lock()
+	f.calls++
+	call := f.calls
+	f.mu.Unlock()
+	if f.hook != nil {
+		f.hook(call)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	var all []backlog.ForkPull
+	f.fork.mu.Lock()
+	for i, p := range f.fork.prs {
+		if sha, ok := f.fork.branches[p.Head]; ok && f.fork.homes[p.Head] == fk.Name() {
+			all = append(all, backlog.ForkPull{Number: i + 1, URL: fmt.Sprintf("https://fork/pull/%d", i+1), Title: p.Title, Body: p.Body,
+				HeadRef: p.Head, HeadSHA: sha, HeadRepo: fk.Name(), Base: p.Base})
+		}
+	}
+	f.fork.mu.Unlock()
+	return append(all, f.list...), nil
+}
+
+func (f *fakePulls) set(list ...backlog.ForkPull) { f.mu.Lock(); f.list = list; f.mu.Unlock() }
+
+type fakeNotes struct {
+	log   *callLog
+	mu    sync.Mutex
+	notes map[string]string
+	err   error
+}
+
+func (f *fakeNotes) PutReview(dir, body string) error {
+	f.log.add("notes.review")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.notes[dir] = body
+	return nil
+}
+
+// fakeDirect knows the main checkout /main, a link to it at /link, and the
+// base commit of each clone of advisory A.
+type fakeDirect struct {
+	log   *callLog
+	bases map[string]string
+	full  string // a directory that holds something else
+}
+
+func (f *fakeDirect) Place(dir, name string) (string, error) {
+	f.log.add("direct.place")
+	if dir != "" && dir == f.full {
+		return "", errors.New("it is not empty")
+	}
+	if dir == "" {
+		return "/wt/" + name, nil
+	}
+	real := strings.Replace(dir, "/link", "/main", 1)
+	if real == "/main" || strings.HasPrefix(real, "/main/") {
+		return "", errors.New("it is inside the main checkout")
+	}
+	return real, nil
+}
+
+func (f *fakeDirect) Base(_ context.Context, dir, ghsa string) (string, error) {
+	f.log.add("direct.base:" + dir)
+	if sha := f.bases[dir]; sha != "" && (ghsa == gA || strings.HasSuffix(dir, strings.ToLower(ghsa))) {
+		return sha, nil
+	}
+	return "", errors.New("not a clone of the private fork of " + ghsa)
 }
 
 // noSecret fails when text holds anything of advisory A that must stay private.

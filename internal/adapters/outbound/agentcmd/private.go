@@ -21,7 +21,7 @@ import (
 // the template splits on spaces.
 const PrivateDeny = " --strict-mcp-config --disallowedTools mcp__*,WebSearch,WebFetch"
 
-const defaultProbeLimit = 10 * time.Second
+const defaultProbeLimit = time.Minute
 
 var privateRemovedExact = map[string]bool{
 	"GL_TOKEN": true, "GIT_ASKPASS": true, "SSH_ASKPASS": true, "SSH_AUTH_SOCK": true,

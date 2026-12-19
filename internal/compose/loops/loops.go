@@ -17,7 +17,9 @@ import (
 	"github.com/arxdsilva/ai-loops/internal/adapters/inbound/cli"
 	"github.com/arxdsilva/ai-loops/internal/adapters/inbound/hook"
 	"github.com/arxdsilva/ai-loops/internal/adapters/outbound/fsys"
+	"github.com/arxdsilva/ai-loops/internal/adapters/outbound/ghadvisory"
 	"github.com/arxdsilva/ai-loops/internal/adapters/outbound/gitcli"
+	"github.com/arxdsilva/ai-loops/internal/adapters/outbound/gitworktree"
 	"github.com/arxdsilva/ai-loops/internal/adapters/outbound/gocover"
 	"github.com/arxdsilva/ai-loops/internal/adapters/outbound/goparse"
 	"github.com/arxdsilva/ai-loops/internal/adapters/outbound/goproxy"
@@ -137,7 +139,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errw io.Writer, 
 		WithCoverage(gocover.New(), gate.CoverageConfig{
 			Min: cfg.Gate.CoverageMin, Exclude: cfg.Gate.CoverageExclude, Base: cfg.Gate.Base,
 		})
-	tickets := ticket.New(vcs.New(root))
+	tickets := ticket.New(vcs.New(root)).WithAdvisories(ghadvisory.New(root))
 
 	upState := updatestate.New()
 	updates := updatecheck.New(goproxy.New("github.com/arxdsilva/ai-loops"), upState, clock).
@@ -157,6 +159,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errw io.Writer, 
 		Evals:      evaluator{root: root, pluginRoot: os.Getenv("LOOPS_PLUGIN_ROOT")},
 		Backlog:    backlogEnv(root),
 		Advisories: advisoryEnv(root, advisoryClock),
+		Checkout:   gitworktree.Checkouts{},
 		Tracker:    trk,
 		Workspace:  runspace.New(root).WithPacks(detected.all),
 		Gate:       gates,

@@ -2,6 +2,8 @@ package gitworktree
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -350,4 +352,149 @@ func TestRemoveOnlyOurClones(t *testing.T) {
 // w2 tries to clone into a link: it must be refused as an existing dir.
 func w2(t *testing.T, w world, dir string) error {
 	return NewClones(t.TempDir()).Clone(context.Background(), w.fork, cBase, dir, "main")
+}
+
+// A directory that cannot be written to stops Clone before it runs git, and
+// the error names what failed.
+func TestCloneInAReadOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	fork, err := backlog.NewFork(cBase, cGHSA, cForkNm, cForkURL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		dir, fails string
+		there      string // what exists before the call
+	}{
+		"the empty directory stays":    {"adv", "adv", "adv"},
+		"the half-made clone stays":    {"adv", "adv.partial", "adv.partial"},
+		"no parent directory":          {"lanes/adv", "lanes", ""},
+		"no room for the staging copy": {"adv", "adv.partial", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if tc.there != "" {
+				if err := os.Mkdir(filepath.Join(root, tc.there), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(root, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(root, 0o700) })
+			err := NewClones(t.TempDir()).Clone(context.Background(), fork, cBase, filepath.Join(root, filepath.FromSlash(tc.dir)), "main")
+			var pe *fs.PathError
+			if !errors.As(err, &pe) || !errors.Is(err, fs.ErrPermission) || pe.Path != filepath.Join(root, tc.fails) {
+				t.Fatalf("Clone = %v, want permission denied on %s", err, tc.fails)
+			}
+		})
+	}
+}
+
+// The steps after the fetches can fail too (a full disk, another process in
+// the directory). None of them may leave a clone that looks complete. A git
+// first on PATH breaks one thing just before rev-parse, Clone's last git call.
+func TestCloneFailsAfterTheFetch(t *testing.T) {
+	w := newWorld(t)
+	bin := filepath.Join(w.tmp, "bin")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	write(t, filepath.Join(bin, "git"), "#!/bin/sh\ncase \"$*\" in *rev-parse*) eval \"$LOOPS_TEST_BREAK\";; esac\nexec '"+real+"' \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dir := filepath.Join(w.tmp, "lanes", "adv-1-1")
+	c := NewClones(t.TempDir())
+	for _, tc := range []struct{ name, script, want string }{
+		{"the base commit cannot be read", "exit 3", "rev-parse"},
+		{"the staging directory is gone", `echo ` + w.b + `; rm -rf "$PWD"; exit 0`, "chmod"},
+		{"the marker cannot be written", "mkdir .git/" + cloneMarker, cloneMarker},
+		{"the half-made marker is gone", "rm .git/" + partialMarker, partialMarker},
+		{"the directory was taken", `mkdir "$LOOPS_TEST_DIR"; echo mine > "$LOOPS_TEST_DIR/keep"`, "rename"},
+	} {
+		t.Setenv("LOOPS_TEST_BREAK", tc.script)
+		t.Setenv("LOOPS_TEST_DIR", dir)
+		err := c.Clone(context.Background(), w.fork, cBase, dir, "main")
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: Clone = %v, want an error about %s", tc.name, err, tc.want)
+		}
+		if c.Exists(dir) || exists(dir+".partial") {
+			t.Errorf("%s: a failed clone was left behind", tc.name)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "keep")); string(b) != "mine\n" {
+		t.Errorf("the directory that was taken now holds %q", b)
+	}
+	// Control: the same git breaks nothing when it is not told to.
+	t.Setenv("LOOPS_TEST_BREAK", "")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Clone(context.Background(), w.fork, cBase, dir, "main"); err != nil || !c.Exists(dir) {
+		t.Fatalf("control: %v", err)
+	}
+}
+
+// Variables that point git at another repository do not reach Clone's git.
+func TestCloneIgnoresGitVariables(t *testing.T) {
+	w := newWorld(t)
+	elsewhere := filepath.Join(w.tmp, "elsewhere")
+	t.Setenv("GIT_DIR", elsewhere)
+	t.Setenv("GIT_INDEX_FILE", elsewhere+".index")
+	dir := w.clone(t)
+	if exists(elsewhere) || exists(elsewhere+".index") || !exists(filepath.Join(dir, ".git", "HEAD")) {
+		t.Fatal("Clone worked on the repository that the environment names")
+	}
+}
+
+// Each argument Clone must not put in a git argument or a path is refused for
+// its own reason, so dropping any one check shows here.
+func TestCheckCloneArgs(t *testing.T) {
+	t.Parallel()
+	fork := func(repo, name string) backlog.Fork {
+		t.Helper()
+		f, err := backlog.NewFork(repo, cGHSA, name, "https://github.com/"+name+".git", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	good := fork(cBase, cForkNm)
+	const noFork, noRepo, noBase, noDir = "no fork to clone", "is not the base owner/name", "is not allowed", "is not a clean absolute path"
+	for name, tc := range map[string]struct {
+		fork            backlog.Fork
+		repo, dir, base string
+		want            string
+	}{
+		"all good":                  {good, cBase, "/x/y", "release/1.x", ""},
+		"no fork":                   {backlog.Fork{}, cBase, "/x/y", "main", noFork},
+		"fork address not GitHub's": {fork("acme/wid~get", "acme/wid~get-ghsa-abcd-1234-wxyz"), cBase, "/x/y", "main", noFork},
+		"repo leaves its owner":     {good, "acme/..", "/x/y", "main", noRepo},
+		"repo is the fork":          {good, strings.ToUpper(cForkNm), "/x/y", "main", noRepo},
+		"base goes up":              {good, cBase, "/x/y", "a/../b", noBase},
+		"base ends in a slash":      {good, cBase, "/x/y", "main/", noBase},
+		"base is an option":         {good, cBase, "/x/y", "--upload-pack=x", noBase},
+		"dir goes up":               {good, cBase, "/x/../y", "main", noDir},
+		"dir has an empty element":  {good, cBase, "/x//y", "main", noDir},
+		"dir is relative":           {good, cBase, "x/y", "main", noDir},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			u, err := checkCloneArgs(tc.fork, tc.repo, tc.dir, tc.base)
+			if tc.want == "" {
+				if err != nil || u == nil || u.String() != cForkURL {
+					t.Fatalf("= %v, %v", u, err)
+				}
+				return
+			}
+			if err == nil || u != nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("= %v, %v, want %q", u, err, tc.want)
+			}
+		})
+	}
 }

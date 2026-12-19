@@ -52,6 +52,15 @@ func TestAllowedKeyByValue(t *testing.T) {
 		{"branch.x.remote", "origin", true}, {"branch.x.remote", ".", true}, {"branch.a.b.merge", "refs/heads/x", true},
 		{"branch.x.remote", "https://example.com/x", false}, {"branch.x.remote", "", false}, {"branch.x.remote", "./x", false},
 		{"branch.merge", "refs/heads/x", false}, {"branch.rebase", "true", false}, {"branch.remote", "origin", false},
+		// What VS Code writes about a branch, and only there and on one line.
+		{"branch.x.vscode-merge-base", "origin/main", true}, {"branch.a.b.vscode-merge-base", "origin/größe", true},
+		{"branch.x.github-pr-owner-number", "acme#widget#12", true}, {"branch.x.github-pr-owner-number", "", true},
+		{"branch.vscode-merge-base", "origin/main", false}, {"branch.github-pr-owner-number", "a#b#1", false},
+		{"remote.origin.vscode-merge-base", "origin/main", false}, {"remote.origin.github-pr-owner-number", "a#b#1", false},
+		{"core.vscode-merge-base", "origin/main", false}, {"filter.x.vscode-merge-base", "x", false}, {"alias.github-pr-owner-number", "!x", false},
+		{"branch.x.vscode-merge-bases", "x", false}, {"branch.x.vscode", "x", false}, {"branch.x.github-pr-owner", "x", false},
+		{"branch.x.vscode-merge-base", "a\nb", false}, {"branch.x.vscode-merge-base", "a\x1b[31m", false}, {"branch.x.vscode-merge-base", "a\u0085", false},
+		{"branch.x.github-pr-owner-number", "a\rb", false}, {"branch.x.github-pr-owner-number", "a\tb", false}, {"branch.x.github-pr-owner-number", "a\x7f", false},
 	} {
 		if got := allowedKey(tc.k, tc.v); got != tc.ok {
 			t.Errorf("allowedKey(%q, %q) = %v", tc.k, tc.v, got)
@@ -126,6 +135,29 @@ func TestReadMark(t *testing.T) {
 				t.Fatalf("readMark = %+v, %v", m, ok)
 			}
 		})
+	}
+}
+
+// git pack-refs moves refs/loops/base into packed-refs: it must still be the
+// marker's commit there.
+func TestCheckBasePackedRef(t *testing.T) {
+	m := cloneMark{base: strings.Repeat("a", 40), fork: cForkURL}
+	other := strings.Repeat("b", 40)
+	for name, tc := range map[string]struct {
+		refs string
+		ok   bool
+	}{
+		"the marker's commit":      {other + " refs/heads/main\n" + m.base + " " + baseRef + "\n", true},
+		"another commit":           {m.base + " refs/heads/main\n" + other + " " + baseRef + "\n", false},
+		"missing":                  {m.base + " refs/heads/main\n", false},
+		"a ref with a longer name": {m.base + " " + baseRef + "2\n", false},
+	} {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "packed-refs"), "# pack-refs with: peeled fully-peeled sorted\n"+tc.refs)
+		err := m.checkBase(dir)
+		if (err == nil) != tc.ok || err != nil && !strings.Contains(err.Error(), baseRef) {
+			t.Errorf("%s: %v, want accepted %v", name, err, tc.ok)
+		}
 	}
 }
 

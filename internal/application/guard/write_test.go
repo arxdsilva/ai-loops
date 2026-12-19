@@ -14,6 +14,7 @@ func TestCheckWrite_ReadOnlyRoles(t *testing.T) {
 		runDir     = "/repo/.loops/runs/r1"
 	)
 	readOnly := []string{
+		"bypass-tester",
 		"code-researcher",
 		"plan-reviewer",
 		"planner",

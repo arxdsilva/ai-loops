@@ -7,6 +7,7 @@ Written by the `planner` as `plan.v<N>.md` (`specs/WORKFLOW.md §2.2`). Run `loo
 
 ## Summary
 <3-6 lines: what changes, which layers, why this approach>
+Surface (advisory runs only, else delete): `surface.md`: <n> rows by state, <m> passes, last pass adds none; every `fix` row is planned in a lane (`specs/ADVISORY.md §5, §11`).
 
 ## Design (specs/ENGINEERING.md §2-§6)
 - Data shape: <types, states and transitions this change adds or alters; how illegal states are made unrepresentable>

@@ -150,6 +150,47 @@ func TestPrivateRefuses(t *testing.T) {
 	}
 }
 
+// The surface map is the lane's file too. A refused one is no map, and the
+// reason is in SurfaceErr: the rest of the run is still judged, so it is not
+// ErrLaneFile.
+func TestPrivateSurface(t *testing.T) {
+	wt, dir := clone(t)
+	at := filepath.Join(dir, "surface.md")
+	if lane, err := (Private{}).Latest(wt); err != nil || lane.Surface != "" || lane.SurfaceErr != "" {
+		t.Errorf("without a map: %+v, %v", lane, err)
+	}
+	text := "# Surface map\n" + strings.Repeat("x", maxSurface-14)
+	write(t, at, text)
+	if lane, err := (Private{}).Latest(wt); err != nil || lane.Surface != text || lane.SurfaceErr != "" {
+		t.Errorf("a map at the cap: %d bytes, %q, %v", len(lane.Surface), lane.SurfaceErr, err)
+	}
+	write(t, at, text+"x")
+	if lane, err := (Private{}).Latest(wt); err != nil || lane.Surface != "" || !strings.Contains(lane.SurfaceErr, "cap") {
+		t.Errorf("a map over the cap: %d bytes, %q, %v", len(lane.Surface), lane.SurfaceErr, err)
+	}
+	for _, kind := range []string{"fifo", "link", "oversized", "directory"} {
+		t.Run(kind, func(t *testing.T) {
+			wt, dir := clone(t)
+			at := filepath.Join(dir, "surface.md")
+			replace(t, kind, at)
+			if kind == "directory" {
+				if err := os.Mkdir(at, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			within(t, at, func() {
+				lane, err := Private{}.Latest(wt)
+				if err != nil || lane.Surface != "" || !strings.Contains(lane.SurfaceErr, "surface.md") || strings.Contains(lane.SurfaceErr, "SECRET") {
+					t.Errorf("Latest: %q, %q, %v", lane.Surface, lane.SurfaceErr, err)
+				}
+				if lane.Dir != dir || len(lane.Events) != 3 || lane.PRBody != "body\n" {
+					t.Errorf("the rest of the run is lost: %+v", lane)
+				}
+			})
+		})
+	}
+}
+
 func TestPrivateRefusesLinkedDirectories(t *testing.T) {
 	for _, part := range []string{"", "runs", "runs/" + runID, "runs/30000101-newer", "advisory"} {
 		t.Run(".loops/"+part, func(t *testing.T) {

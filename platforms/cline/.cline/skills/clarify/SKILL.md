@@ -41,7 +41,7 @@ Do not read whole files. Do not start research here; `research/code.md` and `res
 2. **Keep only points that matter.** A `Partial` or `Missing` point is recorded only if the answer would change an acceptance criterion, the plan or a test. Drop the rest without writing them down.
 
 3. **Build each item.** For each kept point, write:
-   - the question, and the recommended answer (the narrowest reading that meets the stated goal). Give 2-4 alternatives when the choice is real;
+   - the question, and the recommended answer (the narrowest reading that meets the stated goal). For an advisory ticket the recommendation is the reading that fully restores the guarantee, never the narrowest one (`specs/ADVISORY.md §7`). A weaker alternative says what an attacker could still do through it and is never recommended. Give 2-4 alternatives when the choice is real;
    - its source: a ticket line, a `path:line`, or a named project convention;
    - its reversibility: `easy` or `hard` (the hard list is in step 5).
 

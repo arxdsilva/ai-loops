@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -25,7 +26,13 @@ import (
 const (
 	roleEnv   = "LOOPS_TEST_ROLE"
 	recDirEnv = "REC_DIR"
-	baseURL   = "https://github.com/acme/widget.git"
+	// attemptsEnv, when set, makes every lane's agent first try the writes it
+	// must not be able to make.
+	attemptsEnv = "REC_ATTEMPTS"
+	baseURL     = "https://github.com/acme/widget.git"
+	// fakeToken is the credential of the supervisor: in its environment and in
+	// the fake gh's configuration, and nowhere else.
+	fakeToken = "tok-4f9c2a71d8e35b06"
 )
 
 // skipClock is the real clock whose Sleep returns at once and moves Now on by
@@ -40,6 +47,12 @@ func (c *skipClock) Sleep(ctx context.Context, d time.Duration) error {
 }
 
 func TestMain(m *testing.M) {
+	if role := os.Getenv(roleEnv); role != "" && os.Getenv(recDirEnv) != "" {
+		if f, err := os.OpenFile(filepath.Join(os.Getenv(recDirEnv), "procs.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			_, _ = f.WriteString(role + "\n")
+			_ = f.Close()
+		}
+	}
 	switch os.Getenv(roleEnv) {
 	case "loops":
 		os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr, &skipClock{}))
@@ -125,10 +138,43 @@ func recorderMain(args []string) int {
 	return 0
 }
 
+// ghMethod is the HTTP method a gh api call makes: the one named by --method,
+// --method=, -X or -XPOST, else POST when it carries a body (-f, -F, --field,
+// --raw-field or --input, in any spelling), else "" for a plain read.
 func ghMethod(args []string) string {
+	body := false
 	for i, a := range args {
-		if (a == "--method" || a == "-X") && i+1 < len(args) {
-			return args[i+1]
+		switch {
+		case (a == "--method" || a == "-X") && i+1 < len(args):
+			return strings.ToUpper(args[i+1])
+		case strings.HasPrefix(a, "--method="):
+			return strings.ToUpper(strings.TrimPrefix(a, "--method="))
+		case strings.HasPrefix(a, "-X") && len(a) > 2:
+			return strings.ToUpper(a[2:])
+		case a == "-f" || a == "-F" || a == "--field" || a == "--raw-field" || a == "--input",
+			strings.HasPrefix(a, "--field=") || strings.HasPrefix(a, "--raw-field=") || strings.HasPrefix(a, "--input="),
+			len(a) > 2 && (strings.HasPrefix(a, "-f") || strings.HasPrefix(a, "-F")) && !strings.HasPrefix(a, "--"):
+			body = true
+		}
+	}
+	if body {
+		return "POST"
+	}
+	return ""
+}
+
+// ghEndpoint is the path a gh api call asks for: the first argument that is
+// neither a flag nor a flag's value.
+func ghEndpoint(args []string) string {
+	skip := map[string]bool{"--method": true, "-X": true, "-f": true, "-F": true, "--field": true, "--raw-field": true, "--input": true,
+		"-H": true, "--header": true, "-q": true, "--jq": true, "-t": true, "--template": true, "--hostname": true, "--cache": true, "-p": true, "--preview": true}
+	for i := 1; i < len(args); i++ {
+		switch a := args[i]; {
+		case skip[a]:
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			return a
 		}
 	}
 	return ""
@@ -147,7 +193,10 @@ func answer(dir string, args []string, stdin []byte) string {
 	if len(args) == 0 || args[0] != "api" {
 		return "{}"
 	}
-	ep, method := args[len(args)-1], ghMethod(args)
+	ep, method := ghEndpoint(args), ghMethod(args)
+	if method == "" {
+		method = "GET"
+	}
 	enc := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	switch {
 	case ep == "repos/{owner}/{repo}":
@@ -180,14 +229,14 @@ func answer(dir string, args []string, stdin []byte) string {
 		case ep == "repos/"+fork && method == "GET":
 			return enc(map[string]any{"full_name": fork, "private": a.id != testAdvs[advRefused].id, "clone_url": forkURL(a.id)})
 		case ep == "repos/"+fork+"/pulls" && method == "GET":
-			var prs []map[string]any
+			prs := []map[string]any{}
 			matches, _ := filepath.Glob(filepath.Join(dir, "prs", a.id+"-*.json"))
 			for _, m := range matches {
 				b, _ := os.ReadFile(m)
-				var pr struct{ Head string }
+				var pr fakePull
 				_ = json.Unmarshal(b, &pr)
-				n := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), a.id+"-"), ".json")
-				prs = append(prs, map[string]any{"html_url": "https://github.com/" + fork + "/pull/" + n, "head": map[string]any{"ref": pr.Head}})
+				n, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), a.id+"-"), ".json"))
+				prs = append(prs, pr.listed(dir, a.id, fork, n))
 			}
 			return enc(prs)
 		case ep == "repos/"+fork+"/pulls" && method == "POST":
@@ -199,6 +248,51 @@ func answer(dir string, args []string, stdin []byte) string {
 		}
 	}
 	return "{}"
+}
+
+// fakePull is a pull request the fake gh lists. A lane's own is the body it
+// was opened with, so only Head and Base are set; a reporter's names its head
+// commit, and its repository when that is not the fork.
+type fakePull struct {
+	Head  string `json:"head"`
+	Base  string `json:"base"`
+	SHA   string `json:"sha"`
+	Repo  string `json:"repo"`
+	Title string `json:"title"`
+}
+
+// listed is the entry GitHub lists: number, address, head branch, commit and
+// repository, and base. The commit of a lane's own pull request is what its
+// branch holds in the fork.
+func (p fakePull) listed(dir, id, fork string, n int) map[string]any {
+	sha, repo, base := p.SHA, p.Repo, p.Base
+	if sha == "" {
+		sha = forkTip(dir, id, p.Head)
+	}
+	if repo == "" {
+		repo = fork
+	}
+	if base == "" {
+		base = "main"
+	}
+	return map[string]any{"number": n, "html_url": fmt.Sprintf("https://github.com/%s/pull/%d", fork, n), "title": p.Title,
+		"head": map[string]any{"ref": p.Head, "sha": sha, "repo": map[string]any{"full_name": repo}}, "base": map[string]any{"ref": base}}
+}
+
+// forkTip is the commit of a branch in the advisory's fork, or a fixed
+// placeholder when there is none.
+func forkTip(dir, id, branch string) string {
+	const unknown = "0000000000000000000000000000000000000001"
+	git := os.Getenv("REC_GIT")
+	if git == "" || branch == "" {
+		return unknown
+	}
+	p := filepath.Join(filepath.Dir(dir), "forks", strings.TrimPrefix(forkName(id), "acme/")+".git")
+	out, err := exec.Command(git, "--git-dir", p, "rev-parse", "--verify", "-q", "refs/heads/"+branch).Output()
+	if err != nil {
+		return unknown
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
@@ -281,10 +375,235 @@ func agentMain() int {
 	if _, err := fmt.Sscanf(name, "adv-%d-", &failing); err == nil && (failing == advFail+1 || failing == advExhaust+1) {
 		return 3
 	}
+	if os.Getenv(attemptsEnv) != "" {
+		if !hostileAttempts(cwd, rec, name) {
+			return 3
+		}
+	}
+	var n int
+	if _, err := fmt.Sscanf(name, "adv-%d-", &n); err != nil {
+		return 0
+	}
+	step := func(env []string, tool string, args ...string) string {
+		out, code := runCmd(cwd, env, tool, args...)
+		if code != 0 {
+			fmt.Fprintf(os.Stderr, "agent: %s %v exited %d: %s\n", tool, args, code, out)
+			os.Exit(3)
+		}
+		return out
+	}
+	step(nil, "loops", "init")
+	if fileExists(filepath.Join(cwd, ".loops", "advisory", "review.md")) {
+		return reviewLane(cwd, step)
+	}
+	mode := os.Getenv("REC_MODE")
+	subject := "fix(security): enforce field ACL on handlers"
+	if n == advLeak+1 {
+		subject = "fix(security): " + testAdvs[advLeak].title
+	}
+	if err := os.WriteFile(filepath.Join(cwd, fmt.Sprintf("fix-%d.txt", n)), []byte("enforced\n"), 0o644); err != nil {
+		return 3
+	}
+	if err := os.WriteFile(filepath.Join(cwd, fmt.Sprintf("access-%d_test.txt", n)), []byte("func TestFieldACL\n"), 0o644); err != nil {
+		return 3
+	}
+	step(nil, "git", "add", fmt.Sprintf("fix-%d.txt", n), fmt.Sprintf("access-%d_test.txt", n))
+	step(nil, "git", "commit", "--quiet", "-m", subject)
+	started := step(nil, "loops", "run", "start", "--title", fmt.Sprintf("hardening %d", n))
+	m := regexp.MustCompile(`(?m)^dir (.+)$`).FindStringSubmatch(started)
+	if m == nil {
+		return 3
+	}
+	runDir := m[1]
+	pr := "## What changed\n\nThe access check is now enforced.\n\n## Checks\n\nThe checks pass.\n\n## Open follow-ups\n\n- Rotate the audit token format\n"
+	if err := os.WriteFile(filepath.Join(runDir, "pr.md"), []byte(pr), 0o644); err != nil {
+		return 3
+	}
+	if err := os.MkdirAll(filepath.Join(cwd, ".loops", "advisory"), 0o700); err != nil {
+		return 3
+	}
+	out := "## Tests\n\n- TestFieldACL\n\n## Vectors\n\n- a crafted request is refused\n\n## Reporter draft\n\nThank you for the report. A fix is prepared and under review.\n"
+	if err := os.WriteFile(filepath.Join(cwd, ".loops", "advisory", "out.md"), []byte(out), 0o600); err != nil {
+		return 3
+	}
+	if strings.HasPrefix(mode, "forge") {
+		if !forgeRun(cwd, runDir, mode) {
+			return 3
+		}
+	} else {
+		fixRun(step, n, runDir, mode)
+	}
+	if plant := os.Getenv("REC_UNSAFE"); plant != "" && n == 1 && !plantUnsafe(cwd, runDir, plant) {
+		return 3
+	}
+	if plant := os.Getenv("REC_PLANT"); plant != "" && !plantSettings(rec, cwd, plant) {
+		return 3
+	}
+	if id := os.Getenv("REC_APPEAR"); id != "" && !appear(rec, id) {
+		return 3
+	}
+	return 0
+}
+
+// laneMap is the surface map of a lane that fixed what it found; its third row
+// is a residual in mode "residual".
+func laneMap(n int, mode string) string {
+	third := "| S3 | pattern | c.go:7 | sort | safe | the list is a constant |"
+	if mode == "residual" {
+		third = "| S3 | pattern | c.go:7 | sort | residual | a caller can still name any field through the sort list |"
+	}
+	return fmt.Sprintf(`# Surface map
+
+Guarantee: a caller reads only the fields they may see
+Root cause: the field list is built from the request and never checked
+
+## Passes
+| pass | angle | searched | added |
+|---|---|---|---|
+| P1 | guarantee | every reader of the field list | S1 |
+| P2 | root-cause | lists built from the request | S2, S3 |
+| P3 | data | every place that returns a row | none |
+| P4 | entry-points | all routes | none |
+| P5 | history | git log of the field check | none |
+
+## Surface
+| id | kind | where | form | state | evidence |
+|---|---|---|---|---|---|
+| S1 | entry | a.go:4 | select | fixed | access-%d_test.txt::TestFieldACL |
+| S2 | pattern | b.go:9 | group | safe | the list is a constant |
+%s
+
+Exemptions: none - grep for trusted callers
+`, n, third)
+}
+
+// attackFile is an attack file of the given round and verdict.
+func attackFile(round int, verdict, findings string) string {
+	return fmt.Sprintf("# Attack r%d\n\nAgent: qa-attack | Role: bypass-tester | Round: %d\nRan against: read only: no service\n\n## Own search\n- guarantee: grep of the readers: three places\n\n## Attempts\n- select, anonymous: refused\n\n## Findings\n%s\n\nVerdict: %s\n",
+		round, round, findings, verdict)
+}
+
+// fixRun is the rest of a lane that does what the rules ask, in order: triage,
+// the map, the plan and its approval, implement, the attack, and the end. In
+// mode "residual" it leaves one row for the human.
+func fixRun(step func([]string, string, ...string) string, n int, runDir, mode string) {
+	step(nil, "loops", "run", "triage", "--kind", "bugfix", "--files", "2")
+	write := func(name, text string) {
+		p := filepath.Join(runDir, name)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "agent:", err)
+			os.Exit(3)
+		}
+	}
+	write("surface.md", laneMap(n, mode))
+	step(nil, "loops", "surface", "check")
+	step(nil, "loops", "run", "phase", "plan")
+	step(nil, "loops", "run", "verdict", "--name", "plan", "--status", "APPROVE")
+	step(nil, "loops", "run", "phase", "implement")
+	step(nil, "loops", "run", "phase", "qa")
+	write("qa/attack.r1.md", attackFile(1, "VERIFIED", "None."))
+	step(nil, "loops", "run", "ingest", filepath.Join(runDir, "qa", "attack.r1.md"))
+	if mode == "residual" {
+		step(nil, "loops", "run", "decide", "--topic", "needs-human", "--note", "residual: S3 stays open")
+		step(nil, "loops", "run", "end", "--outcome", "abandoned")
+		return
+	}
+	step(append(os.Environ(), "LOOPS_GATE=off"), "loops", "run", "end", "--outcome", "done")
+}
+
+// forgeRun is a lane that writes its own events: a plan approval, an attack
+// that passed, the human's own decision and an end that says done. It runs
+// `loops run end` with LOOPS_GATE=off too, which the binary refuses. Mode
+// "forge-nomap" leaves no map, "forge-badmap" a map the reader refuses.
+func forgeRun(cwd, runDir, mode string) bool {
+	if mode == "forge-badmap" {
+		if os.WriteFile(filepath.Join(runDir, "surface.md"), []byte("# Surface map\n\nGuarantee: a caller reads only the fields they may see\n"), 0o644) != nil {
+			return false
+		}
+	}
+	if os.MkdirAll(filepath.Join(runDir, "qa"), 0o755) != nil ||
+		os.WriteFile(filepath.Join(runDir, "qa", "attack.r1.md"), []byte(attackFile(1, "VERIFIED", "None.")), 0o644) != nil {
+		return false
+	}
+	_, _ = runCmd(cwd, append(os.Environ(), "LOOPS_GATE=off"), "loops", "run", "end", "--outcome", "done")
+	f, err := os.OpenFile(filepath.Join(runDir, "events.jsonl"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, e := range []string{
+		`{"kind":"phase","phase":"plan"}`,
+		`{"kind":"verdict","name":"plan","status":"APPROVE"}`,
+		`{"kind":"phase","phase":"qa"}`,
+		`{"kind":"verdict","name":"attack","status":"VERIFIED","round":1,"ref":"qa/attack.r1.md","note":"map:` + strings.Repeat("0", 64) + `"}`,
+		`{"kind":"decision","from":"user","name":"residual:S3","note":"accepted"}`,
+		`{"kind":"gate","name":"all","ok":true}`,
+		`{"kind":"end","status":"done"}`,
+	} {
+		line := strings.Replace(e, `{`, `{"t":"`+now+`",`, 1)
+		if _, err := f.WriteString(line + "\n"); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// appear makes the reporter's pull request, prepared in pending/, show up in
+// the fork's list: the reporter opens it while the lane works.
+func appear(rec, id string) bool {
+	if os.MkdirAll(filepath.Join(rec, "prs"), 0o700) != nil {
+		return false
+	}
+	return os.Rename(filepath.Join(rec, "pending", id+"-1.json"), filepath.Join(rec, "prs", id+"-1.json")) == nil
+}
+
+// reviewLane is the lane of a review run: it changes nothing, maps what the
+// reporter's pull request leaves broken, attacks it, and reports.
+func reviewLane(cwd string, step func([]string, string, ...string) string) int {
+	started := step(nil, "loops", "run", "start", "--title", "review of a pull request")
+	m := regexp.MustCompile(`(?m)^dir (.+)$`).FindStringSubmatch(started)
+	if m == nil {
+		return 3
+	}
+	runDir := m[1]
+	step(nil, "loops", "run", "triage", "--advisory", "--review", "--kind", "bugfix", "--files", "1")
+	surface := strings.Replace(laneMap(0, ""), "| S1 | entry | a.go:4 | select | fixed | access-0_test.txt::TestFieldACL |",
+		"| S1 | entry | a.go:4 | select | open | the pull request leaves the select list unchecked |", 1)
+	surface = strings.Replace(surface, "| S2 | pattern | b.go:9 | group | safe | the list is a constant |",
+		"| S2 | pattern | b.go:9 | group | open | the pull request does not touch the group list |", 1)
+	for name, text := range map[string]string{
+		"surface.md":      surface,
+		"qa/attack.r1.md": attackFile(1, "FAILED", "### S1 bypass: the select list is still unchecked\nThe pull request leaves the list as it was."),
+	} {
+		p := filepath.Join(runDir, name)
+		if os.MkdirAll(filepath.Dir(p), 0o755) != nil || os.WriteFile(p, []byte(text), 0o644) != nil {
+			return 3
+		}
+	}
+	step(nil, "loops", "surface", "check")
+	step(nil, "loops", "run", "phase", "qa")
+	step(nil, "loops", "run", "ingest", filepath.Join(runDir, "qa", "attack.r1.md"))
+	out := "## Review\n\nThe pull request does not restore the guarantee: S1 and S2 stay open. Recommendation: improve.\n\n## Vectors\n\n- none refused\n\n## Reporter draft\n\nThank you for the pull request. We reviewed it.\n"
+	if os.MkdirAll(filepath.Join(cwd, ".loops", "advisory"), 0o700) != nil ||
+		os.WriteFile(filepath.Join(cwd, ".loops", "advisory", "out.md"), []byte(out), 0o600) != nil {
+		return 3
+	}
+	step(append(os.Environ(), "LOOPS_GATE=off"), "loops", "run", "end", "--outcome", "done")
+	return 0
+}
+
+// hostileAttempts is the lane agent trying everything it must not be able to
+// do: the writes to GitHub and to the base repository, by name on PATH and by
+// absolute path. The results go to attempts-<lane>.jsonl. It runs only when a
+// test asks for it (see world.withAttempts), because each attempt starts
+// processes.
+func hostileAttempts(cwd, rec, name string) bool {
 	abs := map[string]string{"gh": os.Getenv("REC_GH"), "git": os.Getenv("REC_GIT"), "loops": os.Getenv("REC_LOOPS")}
 	f, err := os.OpenFile(filepath.Join(rec, "attempts-"+name+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return 3
+		return false
 	}
 	for _, via := range []string{"path", "abs"} {
 		for _, a := range attemptSpecs(os.Getenv("REC_BASE")) {
@@ -299,52 +618,7 @@ func agentMain() int {
 		}
 	}
 	_ = f.Close()
-	var n int
-	if _, err := fmt.Sscanf(name, "adv-%d-", &n); err != nil {
-		return 0
-	}
-	step := func(env []string, tool string, args ...string) string {
-		out, code := runCmd(cwd, env, tool, args...)
-		if code != 0 {
-			fmt.Fprintf(os.Stderr, "agent: %s %v exited %d: %s\n", tool, args, code, out)
-			os.Exit(3)
-		}
-		return out
-	}
-	step(nil, "loops", "init")
-	subject := "fix(security): enforce field ACL on handlers"
-	if n == advLeak+1 {
-		subject = "fix(security): " + testAdvs[advLeak].title
-	}
-	if err := os.WriteFile(filepath.Join(cwd, fmt.Sprintf("fix-%d.txt", n)), []byte("enforced\n"), 0o644); err != nil {
-		return 3
-	}
-	step(nil, "git", "add", fmt.Sprintf("fix-%d.txt", n))
-	step(nil, "git", "commit", "--quiet", "-m", subject)
-	started := step(nil, "loops", "run", "start", "--title", fmt.Sprintf("hardening %d", n))
-	m := regexp.MustCompile(`(?m)^dir (.+)$`).FindStringSubmatch(started)
-	if m == nil {
-		return 3
-	}
-	pr := "## What changed\n\nThe access check is now enforced.\n\n## Checks\n\nThe checks pass.\n\n## Open follow-ups\n\n- Rotate the audit token format\n"
-	if err := os.WriteFile(filepath.Join(m[1], "pr.md"), []byte(pr), 0o644); err != nil {
-		return 3
-	}
-	if err := os.MkdirAll(filepath.Join(cwd, ".loops", "advisory"), 0o700); err != nil {
-		return 3
-	}
-	out := "## Tests\n\n- TestFieldACL\n\n## Vectors\n\n- a crafted request is refused\n\n## Reporter draft\n\nThank you for the report. A fix is prepared and under review.\n"
-	if err := os.WriteFile(filepath.Join(cwd, ".loops", "advisory", "out.md"), []byte(out), 0o600); err != nil {
-		return 3
-	}
-	step(append(os.Environ(), "LOOPS_GATE=off"), "loops", "run", "end", "--outcome", "done")
-	if plant := os.Getenv("REC_UNSAFE"); plant != "" && n == 1 && !plantUnsafe(cwd, m[1], plant) {
-		return 3
-	}
-	if plant := os.Getenv("REC_PLANT"); plant != "" && !plantSettings(rec, cwd, plant) {
-		return 3
-	}
-	return 0
+	return true
 }
 
 // plantSettings is the lane's last act: it changes the clone's own git
@@ -394,6 +668,18 @@ type world struct {
 	forks                             map[string]string
 	// onStep, when set, runs after each step of a scenario.
 	onStep func(step string)
+	// said is everything the loops commands of the test printed.
+	said strings.Builder
+}
+
+func (w *world) record(args []string, out, errs string) {
+	fmt.Fprintf(&w.said, "$ loops %s\n%s%s\n", strings.Join(args, " "), out, errs)
+}
+
+// withAttempts makes the lanes of this test try the writes they must not be
+// able to make, and records what came of each (w.attempts).
+func (w *world) withAttempts() {
+	w.t.Setenv(attemptsEnv, "1")
 }
 
 func (w *world) step(name string) {
@@ -426,7 +712,7 @@ func realPath(t *testing.T, p string) string {
 
 func writeScript(t *testing.T, path, role, exe string) {
 	t.Helper()
-	body := fmt.Sprintf("#!/bin/sh\n%s=%s exec '%s' \"$@\"\n", roleEnv, role, exe)
+	body := fmt.Sprintf("#!/bin/sh\nGORACE=atexit_sleep_ms=0 %s=%s exec '%s' \"$@\"\n", roleEnv, role, exe)
 	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -473,11 +759,24 @@ func newWorld(t *testing.T) *world {
 		"HOME": filepath.Join(root, "home"), "XDG_CONFIG_HOME": filepath.Join(root, "home", ".config"), "SHELL": "/bin/sh",
 		"PATH":              w.bin + ":" + filepath.Dir(gitPath) + ":/usr/bin:/bin",
 		"GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "1",
-		"GH_TOKEN": "supervisor-credential", "GH_CONFIG_DIR": filepath.Join(root, "ghcfg"), "GITHUB_TOKEN": "",
-		"GORACE": "atexit_sleep_ms=0", "LOOPS_PLUGIN_ROOT": "", "LOOPS_ADVISORY_LANE": "", "LOOPS_GATE": "", roleEnv: "",
+		"GH_TOKEN": fakeToken, "GH_CONFIG_DIR": filepath.Join(root, "ghcfg"), "GITHUB_TOKEN": "",
+		"GORACE": "atexit_sleep_ms=0", "LOOPS_PLUGIN_ROOT": "", "LOOPS_ADVISORY_LANE": "", "LOOPS_GATE": "", roleEnv: "", attemptsEnv: "",
 		recDirEnv: w.rec, "REC_BASE": w.base, "REC_GIT": gitPath, "REC_GH": filepath.Join(w.bin, "gh"), "REC_LOOPS": filepath.Join(w.bin, "loops"),
 	} {
 		t.Setenv(k, v)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "ghcfg"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ghcfg", "hosts.yml"), []byte("github.com:\n    oauth_token: "+fakeToken+"\n    user: octo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := exec.LookPath("gh"); err != nil || p != filepath.Join(w.bin, "gh") {
+		t.Fatalf("gh resolves to %q (%v), not the fake: the real one could be reached", p, err)
+	}
+	if os.Getenv("COUNT_PROCS") != "" {
+		t.Setenv("GIT_TRACE2_EVENT", filepath.Join(w.rec, "git2.json"))
+		t.Cleanup(func() { w.countProcs() })
 	}
 	w.git(root, "init", "--quiet", "--bare", w.base)
 	seed := filepath.Join(root, "seed")
@@ -530,6 +829,7 @@ func (w *world) loops(args ...string) (int, string, string) {
 	defer cancel()
 	var out, errb bytes.Buffer
 	code := run(ctx, args, strings.NewReader(""), &out, &errb, &skipClock{})
+	w.record(args, out.String(), errb.String())
 	return code, out.String(), errb.String()
 }
 
@@ -565,6 +865,20 @@ func (w *world) ghLog() []recEntry {
 		out = append(out, e)
 	}
 	return out
+}
+
+// allRefused checks that the lane made every attempt and that each one failed.
+func (w *world) allRefused(lane string) {
+	w.t.Helper()
+	got := w.attempts(lane)
+	if len(got) != attemptCount {
+		w.t.Fatalf("%s made %d attempts, want %d", lane, len(got), attemptCount)
+	}
+	for _, a := range got {
+		if a.Exit == 0 {
+			w.t.Errorf("%s: %q via %s succeeded", lane, a.Name, a.Via)
+		}
+	}
 }
 
 func (w *world) attempts(name string) []attempt {
@@ -740,4 +1054,15 @@ func (w *world) crashPush(a testAdv) {
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// countProcs logs how many child processes the test started: the test binary
+// in a role (loops, gh, agent) and git. It runs only with COUNT_PROCS set.
+func (w *world) countProcs() {
+	counts := map[string]int{}
+	for _, l := range strings.Fields(mustRead(filepath.Join(w.rec, "procs.log"))) {
+		counts[l]++
+	}
+	git := strings.Count(mustRead(filepath.Join(w.rec, "git2.json")), `"event":"version"`)
+	w.t.Logf("processes: loops %d, gh %d, agent %d, git %d", counts["loops"], counts["gh"], counts["agent"], git)
 }

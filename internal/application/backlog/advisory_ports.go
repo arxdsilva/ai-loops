@@ -96,6 +96,39 @@ type AdvisoryFiles interface {
 	PutOut(ghsa, body, prBody string) (path string, err error)
 }
 
+// ForkPulls lists the open pull requests of a private fork. It only reads.
+type ForkPulls interface {
+	// OpenPulls returns every one, or an error when there may be more.
+	OpenPulls(ctx context.Context, f backlog.Fork) ([]backlog.ForkPull, error)
+}
+
+// LaneCommits reads commits in a lane's clone, never its working tree.
+type LaneCommits interface {
+	// FileAt reads a regular file of commit sha; ok is false when there is none.
+	FileAt(ctx context.Context, dir, sha, path string) (text string, ok bool, err error)
+	// Has says whether commit sha is in the clone.
+	Has(ctx context.Context, dir, sha string) (bool, error)
+}
+
+// ReviewFiles writes a review lane's note.
+type ReviewFiles interface {
+	// PutReview writes .loops/advisory/review.md into the clone.
+	PutReview(clone, body string) error
+}
+
+// DirectDirs knows where a direct run's clone may be. It writes nothing.
+type DirectDirs interface {
+	// Place returns the directory for a direct clone, a clean absolute path
+	// with every link resolved: dir, or name beside the lanes' clones when dir
+	// is "". It refuses the main checkout, a directory inside it and one that
+	// holds it, and a place that PrivateClones.Clone would refuse because
+	// something else is there: after Place, a fork may be made on GitHub.
+	Place(dir, name string) (string, error)
+	// Base returns the commit that the clone at dir was made on. It refuses a
+	// dir that is not a clone loops made of the private fork of advisory ghsa.
+	Base(ctx context.Context, dir, ghsa string) (sha string, err error)
+}
+
 // AdvisoryDeps is what the advisory service is built from. It has no Forge
 // and no PullRequests on purpose: no code path of advisory mode can write to
 // the public tracker (BACKLOG-ADVISORY §7).
@@ -109,6 +142,15 @@ type AdvisoryDeps struct {
 	Agent  Agent
 	Lanes  Lanes
 	Clock  Clock
+	// Pulls, Commits, Notes and Direct are required: a nil one is an error at
+	// its first use, never a skipped check.
+	Pulls   ForkPulls
+	Commits LaneCommits
+	Notes   ReviewFiles
+	Direct  DirectDirs
+	// GateOff says the supervisor itself runs with LOOPS_GATE=off. It never
+	// comes from a clone, its config or its events.
+	GateOff bool
 }
 
 // AdvisoryInit is `loops backlog --source advisories init`: zero fields keep
@@ -118,6 +160,9 @@ type AdvisoryInit struct {
 	Advisories backlog.AdvisorySettings
 	MachineCap int    // `loops hw`'s parallel agent cap, split between lanes
 	Worktrees  string // default directory for the lanes' clones
+	// RunReporterCode is --run-reporter-code (nil = not given, which keeps the
+	// current one). The bool in Advisories cannot say that and is not read.
+	RunReporterCode *bool
 }
 
 // AdvisorySync is what a sync, or a dry run of one, found.
@@ -126,4 +171,8 @@ type AdvisorySync struct {
 
 	Queue []backlog.Item // in the order lanes take them
 	Skips []backlog.Skip // left for the human
+	// Related are, by the number of a queued advisory, the others that share
+	// files or a weakness with it. It is for the main checkout only, never for
+	// a lane's clone.
+	Related map[int][]backlog.Related `json:",omitempty"`
 }

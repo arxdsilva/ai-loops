@@ -96,6 +96,9 @@ func (l leadCmd) decide(ctx context.Context, args []string) int {
 	if p != "" && p.Index() < 0 {
 		return l.a.usageErr(fmt.Sprintf("run decide: unknown phase %q", *phase))
 	}
+	if *by == run.ByUser && l.a.inLane() {
+		return l.a.refuse("run decide", "--by user is refused in a private advisory lane: only a human decides, so hand the question over in out.md and the supervisor puts it to them")
+	}
 	e := run.Event{Kind: run.KindDecision, From: *by, Name: *topic, Note: *note, Ref: *ref, Phase: p}
 	if err := l.a.Tracker.Record(ctx, e); err != nil {
 		return l.a.fail("run decide", err)

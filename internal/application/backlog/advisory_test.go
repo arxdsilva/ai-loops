@@ -315,7 +315,7 @@ func TestAdvisoryRefs(t *testing.T) {
 		if strings.Contains(dir, "adv-1-") {
 			return backlog.LaneRun{Dir: "/run1", Events: events("abandoned", "")}, nil
 		}
-		return backlog.LaneRun{Dir: "/run2", Events: events("done", ""), PRBody: "## Open follow-ups\n- a follow-up\n"}, nil
+		return laneRun(laneMap, "done", "", "## Open follow-ups\n- a follow-up\n"), nil
 	}
 	var out bytes.Buffer
 	sum, err := r.svc.Run(ctx, RunInput{Out: &out})

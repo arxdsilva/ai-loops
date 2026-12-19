@@ -20,6 +20,7 @@ Written by the `plan-reviewer` as `plan-review.r<N>.md`. Blocking findings (B) m
 - [ ] Compatibility: API, persisted schema, config, migrations considered
 - [ ] Performance evidence planned for any hot path
 - [ ] Risks and open questions are real and owned
+- [ ] Advisory runs only: the surface passes cover the repository (all five angles, the last pass adds none), are searches and not a restatement of the report, and every `fix` row is planned with a named test (`specs/ADVISORY.md §4, §5, §11`)
 
 ## Blocking
 B1. what: <problem, with plan section>

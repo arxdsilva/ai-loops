@@ -24,7 +24,11 @@ var privatePaths = []string{
 	".loops/advisories/logs/x.log", ".loops/advisories/lanes/x.lock", ".loops/advisories/env/x", ".loops/runs/x",
 }
 
-var advisoryIDs = regexp.MustCompile(`(?i)ghsa-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}|cve-\d{4}-\d{4,}`)
+var (
+	advisoryIDs = regexp.MustCompile(`(?i)ghsa-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}|cve-\d{4}-\d{4,}`)
+	// logins is the user and password part of an address.
+	logins = regexp.MustCompile(`://[^\s/@]*@`)
+)
 
 // AdvisoryService runs the backlog use cases on the repository's unpublished
 // security advisories (specs/BACKLOG-ADVISORY.md). It has no Forge, no
@@ -38,23 +42,33 @@ type AdvisoryService struct {
 	repo   LaneRepo
 	files  AdvisoryFiles
 	// runs is Deps.Lanes itself; core.lanes hands a refused file over.
-	runs Lanes
+	runs    Lanes
+	pulls   ForkPulls
+	commits LaneCommits
+	notes   ReviewFiles
+	direct  DirectDirs
+	gateOff bool
 }
 
 // NewAdvisory wires the advisory service.
 func NewAdvisory(d AdvisoryDeps) *AdvisoryService {
+	d = d.required()
 	return &AdvisoryService{core: core{store: d.Store, agent: d.Agent, lanes: handOver{d.Lanes}, clock: d.Clock, src: source{
 		advisories: true, items: "advisories", listed: "listed",
 		name:    backlog.AdvisoryRef,
 		ref:     backlog.AdvisoryRef,
 		lane:    func(n, lane int) string { return fmt.Sprintf("%s-%d", backlog.AdvisoryRef(n), lane) },
 		noState: ErrNoAdvisoryState,
-	}}, source: d.Source, fork: d.Fork, clones: d.Clones, repo: d.Repo, files: d.Files, runs: d.Lanes}
+	}}, source: d.Source, fork: d.Fork, clones: d.Clones, repo: d.Repo, files: d.Files, runs: d.Lanes,
+		pulls: d.Pulls, commits: d.Commits, notes: d.Notes, direct: d.Direct, gateOff: d.GateOff}
 }
 
-// withhold drops advisory ids from a message. The errors of gh and of the
-// private files name them, and a terminal or a log is not a private place.
-func withhold(s string) string { return advisoryIDs.ReplaceAllString(s, "[id withheld]") }
+// withhold drops advisory ids, and the login in an address, from a message.
+// The errors of gh, of git and of the private files name them, and a terminal
+// or a log is not a private place.
+func withhold(s string) string {
+	return advisoryIDs.ReplaceAllString(logins.ReplaceAllString(s, "://"), "[id withheld]")
+}
 
 // privateError is an error whose text holds no advisory id.
 type privateError struct{ err error }
@@ -103,7 +117,12 @@ func (s *AdvisoryService) Init(ctx context.Context, in AdvisoryInit) (set backlo
 		cur, advisories = st.Settings, *st.Settings.Advisories
 	}
 	set = merge(cur, in.Settings)
+	runCode := advisories.RunReporterCode
+	if in.RunReporterCode != nil {
+		runCode = *in.RunReporterCode
+	}
 	advisories = mergeAdvisories(advisories, in.Advisories)
+	advisories.RunReporterCode = runCode
 	set.Advisories = &advisories
 	if set.Repo == "" {
 		if set.Repo, err = s.source.Repo(ctx); err != nil {
@@ -176,7 +195,15 @@ func (s *AdvisoryService) Sync(ctx context.Context, dryRun bool) (res AdvisorySy
 		}
 		r := st.SyncAdvisories(backlog.PlanQueue(reports, *st.Settings.Advisories), s.clock.Now())
 		res.Added, res.Dropped, res.Queued = r.Added, r.Dropped, r.Queued
-		res.Queue, res.Skips = st.Queue(), st.Skips
+		res.Queue, res.Skips, res.Related = st.Queue(), st.Skips, nil
+		for _, it := range res.Queue {
+			if rel := backlog.RelatedTo(it, st.Items); len(rel) > 0 {
+				if res.Related == nil {
+					res.Related = map[int][]backlog.Related{}
+				}
+				res.Related[it.Number] = rel
+			}
+		}
 		return nil
 	}
 	if dryRun {
@@ -267,29 +294,45 @@ func (s *AdvisoryService) Finish(ctx context.Context, n int, status backlog.Stat
 	}
 	defer lease.Release()
 	if status == backlog.Done || status == backlog.Human {
-		s.rewriteOut(it)
+		s.rewriteOut(ctx, it)
 	}
 	return it, nil
 }
 
 // rewriteOut writes the output files again after a ruling. Once the lane's
 // clone or its run cannot be read, the files hold the only copy of its proofs
-// and are kept as they are.
-func (s *AdvisoryService) rewriteOut(it backlog.Item) {
+// and are kept as they are. They are kept too when the lane's map or pr.md
+// changed since the hand-over, which must not pass for what was handed over.
+func (s *AdvisoryService) rewriteOut(ctx context.Context, it backlog.Item) {
 	var lane backlog.LaneRun
 	text := ""
-	if it.Lanes > 0 {
-		err := errors.New("its clone is gone")
-		if it.Worktree != "" && s.clones.Exists(it.Worktree) {
-			lane, err = s.runs.Latest(it.Worktree)
-		}
-		if err != nil {
-			s.warn("%s: the output file keeps what the last lane wrote: %v", s.src.name(it.Number), err)
-			return
-		}
+	st, err := s.store.Load(context.WithoutCancel(ctx))
+	if err == nil && it.Lanes > 0 {
+		lane, err = s.leftBehind(it)
 		text, _ = s.files.LaneOut(it.Worktree)
+		if err == nil && it.Advisory.HandedMap != "" {
+			err = filesSinceHandOver(it.Advisory, lane)
+		}
 	}
-	s.putOut(it, text, lane.PRBody)
+	if err != nil {
+		s.keptOut(it, err)
+		return
+	}
+	s.putOut(it, text, lane.PRBody, whatRemains(&st, it, lane))
+}
+
+// keptOut says that the output files were left as they were, and why.
+func (s *AdvisoryService) keptOut(it backlog.Item, why error) {
+	s.warn("%s: the output file keeps what the last lane wrote: %v", s.src.name(it.Number), why)
+}
+
+// leftBehind is the run in the clone of an ended lane. A refused file is an
+// error here, and so is a clone that is gone.
+func (s *AdvisoryService) leftBehind(it backlog.Item) (backlog.LaneRun, error) {
+	if it.Worktree == "" || !s.clones.Exists(it.Worktree) {
+		return backlog.LaneRun{}, errors.New("its clone is gone")
+	}
+	return s.runs.Latest(it.Worktree)
 }
 
 // Clean removes the clones of finished lanes, for the same items as in issue

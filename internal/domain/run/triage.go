@@ -50,6 +50,15 @@ var Steps = [...]Step{
 // command the lead runs, not an agent).
 var researchAgents = [...]Step{StepResearchWeb, StepResearchPractices, StepResearchCode}
 
+// advisoryFloor are the steps an advisory run never skips, whatever its size:
+// they find, judge or prove the fix. A review run has no change to judge, so
+// it skips reviewSkips and keeps only the search.
+var (
+	advisoryFloor = []Step{StepResearchCode, StepPlanner, StepPlanReview, StepQAVerify, StepSecurity, StepProductProof}
+	reviewFloor   = []Step{StepResearchCode}
+	reviewSkips   = []Step{StepPlanner, StepPlanReview, StepQAVerify, StepQuality, StepSecurity, StepProductProof}
+)
+
 // Tier is how much of the workflow a run needs.
 type Tier string
 
@@ -161,6 +170,10 @@ type Signals struct {
 	// task skips every step and keeps only the floor. It applies only when
 	// ShortBlock allows it.
 	Short bool `json:"short,omitempty"`
+	// Advisory marks an advisory run, and Review one that only reviews a
+	// reporter's pull request.
+	Advisory bool `json:"advisory,omitempty"`
+	Review   bool `json:"review,omitempty"`
 }
 
 func (s Signals) has(t Touch) bool {
@@ -191,6 +204,12 @@ func (s Signals) String() string {
 	if s.Short {
 		out += " short"
 	}
+	if s.Advisory {
+		out += " advisory"
+	}
+	if s.Review {
+		out += " review"
+	}
 	return out
 }
 
@@ -211,14 +230,41 @@ func Decide(sig Signals) Triage {
 	if sig.Short && ShortBlock(t, sig) == "" {
 		return Triage{Tier: t, Skip: shortSkips(sig), Signals: sig, Short: true}
 	}
-	return Triage{Tier: t, Skip: skipsFor(t, sig), Signals: sig}
+	return Triage{Tier: t, Skip: advisorySkips(sig, skipsFor(t, sig)), Signals: sig}
+}
+
+// keptSteps is the floor of an advisory run, or of one that only reviews.
+func keptSteps(review bool) []Step {
+	if review {
+		return reviewFloor
+	}
+	return advisoryFloor
+}
+
+// advisorySkips applies the advisory rules to a skip list; without the signal
+// the list is returned as it is.
+func advisorySkips(sig Signals, skip []Step) []Step {
+	if !sig.Advisory {
+		return skip
+	}
+	var out []Step
+	for _, st := range Steps {
+		drop := sig.Review && slices.Contains(reviewSkips, st)
+		if drop || slices.Contains(skip, st) && !slices.Contains(keptSteps(sig.Review), st) {
+			out = append(out, st)
+		}
+	}
+	return out
 }
 
 // ShortBlock is why short mode cannot apply to a task of tier t, or "" when
 // it can: only a trivial or small task with no security or dependency risk,
-// and not when the user asked for research-backed clarification.
+// never an advisory run, and not when the user asked for research-backed
+// clarification.
 func ShortBlock(t Tier, sig Signals) string {
 	switch {
+	case sig.Advisory:
+		return "it is an advisory run, which keeps every check that guards the fix"
 	case t == TierStandard:
 		return "a standard task (api, schema or concurrency touched, more than 5 files, 2+ languages or an unknown kind)"
 	case sig.has(TouchSecurity):
@@ -271,9 +317,10 @@ func minimal(t Triage) bool {
 	return t.Tier == TierTrivial || t.Short
 }
 
-// Full is the triage of a run that skips nothing.
+// Full is the triage of a run that skips nothing, but what a review run has
+// no change for.
 func Full(sig Signals) Triage {
-	return Triage{Tier: TierStandard, Signals: sig, Full: true}
+	return Triage{Tier: TierStandard, Skip: advisorySkips(sig, nil), Signals: sig, Full: true}
 }
 
 func tierOf(sig Signals) Tier {
@@ -337,8 +384,12 @@ func skipsFor(t Tier, sig Signals) []Step {
 // Recheck re-triages with the facts known after implement (the real file
 // count, any new touch). It only adds work back: a step stays skipped when
 // the fresh decision also skips it, or when its phase is at or before cur,
-// since it can no longer run. The tier never goes down.
+// since it can no longer run. The tier never goes down. The advisory signal of
+// prev stays, its floor comes back even when the phase has passed, and only
+// prev says whether the run is a review.
 func Recheck(prev Triage, sig Signals, cur Phase) Triage {
+	sig.Advisory = sig.Advisory || prev.Signals.Advisory
+	sig.Review = prev.Signals.Review
 	if prev.Full {
 		out := Full(sig)
 		out.Recheck = true
@@ -354,11 +405,13 @@ func Recheck(prev Triage, sig Signals, cur Phase) Triage {
 			out.Skip = append(out.Skip, st)
 		}
 	}
+	out.Skip = advisorySkips(sig, out.Skip)
 	return out
 }
 
 // Adjust applies the lead's overrides: keep runs a step the tier skips, skip
-// skips one it runs. The result stays in Steps order.
+// skips one it runs, but not a step an advisory run must keep. The result
+// stays in Steps order.
 func Adjust(t Triage, keep, skip []Step) Triage {
 	set := map[Step]bool{}
 	for _, st := range t.Skip {
@@ -369,6 +422,11 @@ func Adjust(t Triage, keep, skip []Step) Triage {
 	}
 	for _, st := range keep {
 		delete(set, st)
+	}
+	if t.Signals.Advisory {
+		for _, st := range keptSteps(t.Signals.Review) {
+			delete(set, st)
+		}
 	}
 	t.Skip = nil
 	for _, st := range Steps {
@@ -383,9 +441,13 @@ func Adjust(t Triage, keep, skip []Step) Triage {
 }
 
 // Skips reports whether the run skips step st. Reflect comes back once the
-// run has a loop-back: a loop-back is a lesson worth a reflector.
+// run has a loop-back: a loop-back is a lesson worth a reflector. An advisory
+// run keeps its floor also when it was triaged before the signal arrived.
 func Skips(s State, st Step) bool {
 	if !slices.Contains(s.Triage.Skip, st) {
+		return false
+	}
+	if s.Advisory && slices.Contains(keptSteps(s.Review), st) {
 		return false
 	}
 	return st != StepReflect || len(s.LoopBacks) == 0

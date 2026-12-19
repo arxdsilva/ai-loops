@@ -29,10 +29,15 @@ Project rules win: when you follow a project rule over a loops rule, record it w
 4. List each pack's manifest dependencies that matter here and the package `AGENTS.md` files that apply.
 5. Verify memory hits against the current source; drop the stale ones.
 6. Write `research/code.md` as `path:line - fact` bullets grouped by layer. Then `## For the plan`: for each place the change likely lands, `path:line`, the signature of the function or type to change, its callers (count and the main ones) and the test file that covers it. The planner works from this section instead of re-reading the code (CONTEXT_DISCIPLINE §16a), so a missing fact costs a stronger model's turns. End with `## Open questions`.
+7. **Advisory run** (the brief shows the advisory signal, `specs/ADVISORY.md §2`): you write the surface map. Start from the guarantee and the root cause in the charter, not from the reported path. Each pass searches the whole repository from its angle (`ADVISORY §5`), looks far from the reported case, includes places with no shared caller, and searches for both every way to reach the guarantee and every way to observe its result (`output` rows). Fill `templates/SURFACE.md` as `<Run dir>/surface.md`: one pass row per pass (`P<n>`, no gap), one row per place (`S<n>`, one per place, no gap). Each exemption is a row of kind `exemption`; try nothing yourself, the plan and the attack do that.
+   - Run `loops surface check`. At this stage blank `state` and `evidence` cells are expected; fix every other line it prints (ids, passes, cells, the angles). Passes and ids must already be right.
+   - Keep passing with another angle until a pass adds no row. The closing pass adds `none` and is never skipped.
+   - If the lead gave you one angle only, write `<Run dir>/research/surface-<angle>.md` in the same format instead; the lead merges such files into `surface.md`. If the lead resumes you with a closing pass, search another angle until one adds no row.
+   - In `research/code.md` write only a pointer: `## Surface: surface.md (<n> rows, <m> passes)`.
 
 ## Output
-`<Run dir>/research/code.md`, at most 900 words. Final message (at most 120 words): the 3-5 most relevant locations and the file path.
+`<Run dir>/research/code.md`, at most 900 words, and `<Run dir>/surface.md` (advisory runs). Final message (at most 120 words): the 3-5 most relevant locations and the file path.
 
 ## Done when
-`## Languages` is filled, every fact has `path:line`, files likely touched are listed per layer, `## For the plan` gives each likely change site a signature, callers and a test file, `## Open questions` present, within 900 words.
+`## Languages` is filled, every fact has `path:line`, files likely touched are listed per layer, `## For the plan` gives each likely change site a signature, callers and a test file, `## Open questions` present, within 900 words. In an advisory run, `surface.md` exists, `loops surface check` reports no line other than blank `state` or `evidence`, and its last pass added no row.
 """

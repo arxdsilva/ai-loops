@@ -132,41 +132,59 @@ func isFresh(dir string) bool {
 	}) == nil
 }
 
-// Clone clones the fork f into dir, so that its origin is the fork, then
-// fetches base of repo by URL (adding no remote) and checks it out detached.
-// It builds the clone in <dir>.partial, which it replaces when an earlier
-// call left it half made, and refuses a dir that holds anything.
-func (c *Clones) Clone(ctx context.Context, f backlog.Fork, repo, dir, base string) error {
-	u, err := url.Parse(f.URL())
-	if f.Name() == "" || err != nil || u.Scheme != "https" || u.Host == "" || !forkURLRE.MatchString(f.URL()) {
-		return errors.New("no fork to clone")
-	}
-	if !repoRE.MatchString(repo) || strings.Contains(repo, "..") || strings.EqualFold(repo, f.Name()) {
-		return fmt.Errorf("repository %q is not the base owner/name", repo)
-	}
-	if !branchRE.MatchString(base) || strings.Contains(base, "..") || strings.HasSuffix(base, "/") {
-		return fmt.Errorf("base branch %q is not allowed", base)
-	}
-	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
-		return fmt.Errorf("clone directory %q is not a clean absolute path", dir)
-	}
+// vacant says a clone can be made at dir: nothing is there but an empty
+// directory, and its <dir>.partial is free or a half-made clone.
+func vacant(dir string) error {
 	if _, err := os.Lstat(dir); err == nil {
 		ents, rerr := os.ReadDir(dir)
 		if !real(dir) || rerr != nil || len(ents) > 0 {
 			return fmt.Errorf("%s already exists", dir)
 		}
-		if err := os.Remove(dir); err != nil {
-			return err
-		}
 	}
 	staging := dir + ".partial"
-	if _, err := os.Lstat(staging); err == nil {
-		if !isPartial(staging) {
-			return fmt.Errorf("%s exists and is not a half-made clone", staging)
-		}
-		if err := os.RemoveAll(staging); err != nil {
-			return err
-		}
+	if _, err := os.Lstat(staging); err == nil && !isPartial(staging) {
+		return fmt.Errorf("%s exists and is not a half-made clone", staging)
+	}
+	return nil
+}
+
+// checkCloneArgs refuses what Clone must not put in a git argument or a path,
+// and returns the fork's URL.
+func checkCloneArgs(f backlog.Fork, repo, dir, base string) (*url.URL, error) {
+	u, err := url.Parse(f.URL())
+	if f.Name() == "" || err != nil || u.Scheme != "https" || u.Host == "" || !forkURLRE.MatchString(f.URL()) {
+		return nil, errors.New("no fork to clone")
+	}
+	if !repoRE.MatchString(repo) || strings.Contains(repo, "..") || strings.EqualFold(repo, f.Name()) {
+		return nil, fmt.Errorf("repository %q is not the base owner/name", repo)
+	}
+	if !branchRE.MatchString(base) || strings.Contains(base, "..") || strings.HasSuffix(base, "/") {
+		return nil, fmt.Errorf("base branch %q is not allowed", base)
+	}
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return nil, fmt.Errorf("clone directory %q is not a clean absolute path", dir)
+	}
+	return u, nil
+}
+
+// Clone clones the fork f into dir, so that its origin is the fork, then
+// fetches base of repo by URL (adding no remote) and checks it out detached.
+// It builds the clone in <dir>.partial, which it replaces when an earlier
+// call left it half made, and refuses a dir that holds anything.
+func (c *Clones) Clone(ctx context.Context, f backlog.Fork, repo, dir, base string) error {
+	u, err := checkCloneArgs(f, repo, dir, base)
+	if err != nil {
+		return err
+	}
+	if err := vacant(dir); err != nil {
+		return err
+	}
+	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	staging := dir + ".partial"
+	if err := os.RemoveAll(staging); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err

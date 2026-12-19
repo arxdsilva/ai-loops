@@ -6,12 +6,14 @@
 # Charter: <run title>
 
 Run: <run id> | Ticket: <ref or "text"> | Checkpoints: <loops run ask output, e.g. "none" or "plan,product">
+Guarantee: <advisory runs only: one sentence, no endpoint, parameter or payload of the report (specs/ADVISORY.md §3)>
+Root cause: <advisory runs only: one sentence naming the mistake in the code, not the reported path (specs/ADVISORY.md §3)>
 
 ## Goal
 <one or two sentences: the outcome the user wants, in their terms>
 
 ## Acceptance criteria
-- AC-1: <observable outcome, from ticket.md>
+- AC-1: <advisory runs: the guarantee line above, as one observable outcome (specs/ADVISORY.md §3); otherwise the first observable outcome, from ticket.md>
 - AC-2: <...>
 (final at plan approval: plan.v<N>.md; derived ACs are marked `derived`)
 

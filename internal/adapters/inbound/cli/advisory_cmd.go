@@ -5,13 +5,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	appbacklog "github.com/arxdsilva/ai-loops/internal/application/backlog"
 	"github.com/arxdsilva/ai-loops/internal/domain/backlog"
 	"github.com/arxdsilva/ai-loops/internal/domain/hw"
+	"github.com/arxdsilva/ai-loops/internal/domain/surface"
 )
 
 // Advisor is advisory mode's use cases (specs/BACKLOG-ADVISORY.md §9). It
@@ -32,6 +36,7 @@ type AdvisoryEnv struct {
 	Svc       Advisor
 	Board     BacklogBoard // nil: watch is usage
 	Worktrees string       // the default worktrees directory
+	Rule      AdvisoryRuler
 }
 
 const (
@@ -39,6 +44,8 @@ const (
 	advisoryLaneEnv = "LOOPS_ADVISORY_LANE"
 	findingsDir     = ".loops/advisories/findings"
 )
+
+var residualRowRE = regexp.MustCompile(`^S[1-9][0-9]*$`)
 
 // refuseInLane is what every `loops backlog` command says inside an
 // advisory lane (BACKLOG-ADVISORY §7): exit 1, before any service is built.
@@ -185,6 +192,8 @@ func (a *App) advisoryInit(ctx context.Context, get func() AdvisoryEnv, args []s
 	fs.IntVar(&s.Attempts, "attempts", 0, "lane attempts per advisory before the hand-off")
 	fs.StringVar(&s.Timeout, "timeout", "", "per-lane time limit (default 4h)")
 	fs.StringVar(&s.Worktrees, "worktrees", "", "directory the lanes' clones go in")
+	var reporterCode optBool
+	fs.Var(&reporterCode, "run-reporter-code", "let a review run the reporter's code, in an export outside the checkout (off by default; =false turns it off)")
 	refused := map[string]string{
 		"fork":          "--fork does not exist: the advisory's private fork is always used, so there is no flag for it. Remove the flag.",
 		"max-prs":       "--max-prs does not apply: advisory lanes publish to a private fork, not to pull requests of the public repository, so no cap counts them. Remove the flag.",
@@ -195,7 +204,7 @@ func (a *App) advisoryInit(ctx context.Context, get func() AdvisoryEnv, args []s
 	for name := range refused {
 		fs.BoolFunc(name, "refused in advisory mode", func(string) error { return nil })
 	}
-	const usage = "usage: loops backlog --source advisories init --human <login> [--repo o/n] [--lanes N] [--base b] [--states triage,draft] [--severity s,…|none] [--only GHSA,…|none] [--skip GHSA,…|none] [--triage-dir d] [--agent tmpl] [--budget usd] [--max-agents N] [--attempts N] [--timeout d] [--worktrees dir]"
+	const usage = "usage: loops backlog --source advisories init --human <login> [--repo o/n] [--lanes N] [--base b] [--states triage,draft] [--severity s,…|none] [--only GHSA,…|none] [--skip GHSA,…|none] [--triage-dir d] [--agent tmpl] [--budget usd] [--max-agents N] [--attempts N] [--timeout d] [--worktrees dir] [--run-reporter-code[=false]]"
 	pos, err := parseFlagsAnywhere(fs, args)
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
@@ -207,7 +216,7 @@ func (a *App) advisoryInit(ctx context.Context, get func() AdvisoryEnv, args []s
 	if err != nil || len(pos) > 0 {
 		return a.usageErr(usage)
 	}
-	in := appbacklog.AdvisoryInit{Settings: s, MachineCap: hw.DefaultMaxAgents}
+	in := appbacklog.AdvisoryInit{Settings: s, MachineCap: hw.DefaultMaxAgents, RunReporterCode: reporterCode.v}
 	in.Advisories.States = lowerList(*states)
 	in.Advisories.Severities = lowerList(*severity)
 	if slices.Equal(in.Advisories.Severities, []string{"none"}) {
@@ -257,9 +266,33 @@ func printAdvisorySettings(w io.Writer, s backlog.Settings) {
 			strings.Join(adv.States, ","), orDash(strings.Join(adv.Severities, ",")), orDash(strings.Join(adv.Only, ",")),
 			orDash(strings.Join(adv.Skip, ",")), orDash(adv.TriageDir))
 	}
+	if s.Advisories != nil && s.Advisories.RunReporterCode {
+		fmt.Fprintln(w, "reporter code: a review may run it, in an export outside the checkout (--run-reporter-code=false turns it off)")
+	}
 	fmt.Fprintf(w, "agent: %s\n", agent)
 	fmt.Fprintf(w, "clones go in: %s\n", s.Worktrees)
 }
+
+// optBool is a boolean flag that says whether it was given.
+type optBool struct{ v *bool }
+
+func (o *optBool) String() string {
+	if o == nil || o.v == nil {
+		return ""
+	}
+	return strconv.FormatBool(*o.v)
+}
+
+func (o *optBool) Set(s string) error {
+	b, err := strconv.ParseBool(s)
+	if err != nil {
+		return err
+	}
+	o.v = &b
+	return nil
+}
+
+func (o *optBool) IsBoolFlag() bool { return true }
 
 // advisoryRef is the ref of an advisory item.
 func advisoryRef(it backlog.Item) string { return backlog.AdvisoryRef(it.Number) }
@@ -336,6 +369,12 @@ func printAdvisorySync(w io.Writer, r appbacklog.AdvisorySync, dry bool) {
 		}
 		for _, rw := range rows {
 			fmt.Fprintln(w, strings.TrimRight(fmt.Sprintf("  %-*s  %-*s  %s  %-*s  %s", wr, rw.ref, ws, rw.sev, rw.ghsa, wv, rw.verdict, rw.riders), " "))
+		}
+	}
+	if len(r.Related) > 0 {
+		fmt.Fprintln(w, "related advisories (shown here only: a lane never learns of them):")
+		for _, n := range slices.Sorted(maps.Keys(r.Related)) {
+			printRelated(w, advisoryRef(backlog.Item{Number: n}), r.Related[n])
 		}
 	}
 	if len(r.Skips) == 0 {
@@ -474,6 +513,11 @@ func printAdvisoryLane(w io.Writer, r appbacklog.LaneResult) {
 			line += " (clone " + clone + ")"
 		}
 		fmt.Fprintln(w, line)
+		printResiduals(w, ref, r.Residuals)
+	}
+	if len(r.Related) > 0 {
+		fmt.Fprintln(w, "related advisories (shown here only: a lane never learns of them):")
+		printRelated(w, ref, r.Related)
 	}
 	for _, f := range r.Findings {
 		switch {
@@ -508,13 +552,19 @@ func (a *App) advisoryFinish(ctx context.Context, get func() AdvisoryEnv, args [
 	status := fs.String("status", "", "queued|human|done|skipped")
 	note := fs.String("note", "", "why")
 	force := fs.Bool("force", false, "queue an advisory whose attempts are spent")
+	accept := fs.String("accept", "", "accept these residual rows (S2,S3): needs --note, excludes --status and --force")
 	pos, err := parseFlagsAnywhere(fs, args)
 	if err != nil || len(pos) != 1 {
-		return a.usageErr("usage: loops backlog --source advisories finish adv-<n> --status queued|human|done|skipped [--note text] [--force]")
+		return a.usageErr("usage: loops backlog --source advisories finish adv-<n> --status queued|human|done|skipped [--note text] [--force] | --accept S2[,S3] --note text")
 	}
 	n, ok := a.parseAdvisoryArg("finish", pos[0])
 	if !ok {
 		return 2
+	}
+	accepting := false
+	fs.Visit(func(f *flag.Flag) { accepting = accepting || f.Name == "accept" })
+	if accepting {
+		return a.advisoryAccept(ctx, get, n, *accept, *note, *status, *force)
 	}
 	st, err := backlog.ParseStatus(*status)
 	if err != nil || st == backlog.Running || st == backlog.Failed {
@@ -565,4 +615,69 @@ func (a *App) advisorySummary(ctx context.Context, get func() AdvisoryEnv, args 
 		fmt.Fprintln(a.lines(), l)
 	}
 	return 0
+}
+
+// printRelated lists the advisories that share files or a weakness with ref.
+func printRelated(w io.Writer, ref string, rel []backlog.Related) {
+	for _, x := range rel {
+		line := fmt.Sprintf("  %s: %s %s", ref, advisoryRef(backlog.Item{Number: x.Number}), x.GHSA)
+		if len(x.Files) > 0 {
+			line += "; files " + strings.Join(x.Files, ", ")
+		}
+		if len(x.CWEs) > 0 {
+			line += "; " + strings.Join(x.CWEs, ", ")
+		}
+		fmt.Fprintln(w, line)
+	}
+}
+
+// printResiduals says what a hand-off leaves open, and the three things the
+// human may do about it (specs/ADVISORY.md §11).
+func printResiduals(w io.Writer, ref string, rows []surface.Row) {
+	if len(rows) == 0 {
+		return
+	}
+	ids := make([]string, len(rows))
+	fmt.Fprintln(w, "residual rows, each one still breaks the guarantee:")
+	for i, r := range rows {
+		ids[i] = r.ID
+		fmt.Fprintf(w, "  %s %s | %s: %s\n", r.ID, r.Where, r.Form, r.Evidence)
+	}
+	const cmd = "loops backlog --source advisories finish "
+	fmt.Fprintf(w, "decide: fix it:    %s%s --status queued --note \"<what to fix>\"   (the note reaches the next lane's ticket)\n", cmd, ref)
+	fmt.Fprintf(w, "        accept it: %s%s --accept %s --note \"<why it is acceptable>\"\n", cmd, ref, strings.Join(ids, ","))
+	fmt.Fprintln(w, "        or track it as another private advisory, then accept it here with that reason (the same accept command)")
+}
+
+// advisoryAccept implements `finish adv-<n> --accept S2[,S3] --note "<why>"`.
+func (a *App) advisoryAccept(ctx context.Context, get func() AdvisoryEnv, n int, accept, note, status string, force bool) int {
+	const usage = "usage: loops backlog --source advisories finish adv-<n> --accept S2[,S3] --note \"<why>\" (it excludes --status and --force)"
+	if status != "" || force {
+		return a.usageErr("loops backlog --source advisories finish: --accept excludes --status and --force: it accepts residual rows and settles the lane again. " + usage)
+	}
+	if strings.TrimSpace(note) == "" {
+		return a.usageErr("loops backlog --source advisories finish: --accept needs --note \"<why>\": an accepted residual is a hole that stays open. " + usage)
+	}
+	rows := splitList(accept)
+	if len(rows) == 0 {
+		return a.usageErr("loops backlog --source advisories finish: --accept takes residual rows, such as S2,S3. " + usage)
+	}
+	for _, r := range rows {
+		if !residualRowRE.MatchString(r) {
+			return a.usageErr(fmt.Sprintf("loops backlog --source advisories finish: %q is not a row id (S1, S2, …). %s", r, usage))
+		}
+	}
+	env := get()
+	if env.Rule == nil {
+		return a.usageErr("loops backlog --source advisories finish --accept: not available in this build")
+	}
+	res, err := env.Rule.Accept(ctx, n, rows, note)
+	if err != nil {
+		return a.failClean("backlog finish", err)
+	}
+	printAdvisoryLane(a.lines(), res)
+	if res.Status == backlog.Done {
+		return 0
+	}
+	return 1
 }

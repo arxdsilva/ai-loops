@@ -15,6 +15,8 @@
 //	init_cmd.go    init                                            (first-run project config, WORKFLOW §2.0)
 //	memory_cmd.go  memory init                                     (opt-in file store, WORKFLOW §7)
 //	ticket_cmd.go  ticket fetch                                    (tickets)
+//	surface_cmd.go surface check                                   (an advisory run's surface map)
+//	advisory_clone_cmd.go advisory clone                           (the checkout of a direct advisory run)
 //	arch_cmd.go    arch                                            (arch checker)
 //	status_cmd.go  status [--json|--statusline|--subagent]         (status line, mod pane)
 //	report_cmd.go  report                                          (HTML report)
@@ -103,7 +105,10 @@ type App struct {
 	Backlog func(ctx context.Context, warn func(format string, args ...any)) BacklogEnv
 	// Advisories builds advisory mode's service (`loops backlog --source
 	// advisories`, nil = unavailable); it never holds the issue forge.
-	Advisories  func(ctx context.Context, warn func(format string, args ...any)) AdvisoryEnv
+	Advisories func(ctx context.Context, warn func(format string, args ...any)) AdvisoryEnv
+	// Checkout recognises the clone a direct advisory run works in (nil =
+	// every checkout is refused for one).
+	Checkout    Checkout
 	UpdateState UpdateStore
 	UpdateOff   bool // .loops/config.json "update_check": false
 	// Applier runs `loops update --apply` (nil = unavailable); Plugins reads
@@ -137,31 +142,33 @@ type command struct {
 }
 
 var commands = map[string]command{
-	"run":     {(*App).cmdRun, "run start|phase|event|label|loopback|verdict|ingest <qa file> [--json]|override|ask [list]|checkpoint <phase>|decide --topic --note [--by lead|user]|brief [--json]|triage --kind K --files N [--touches …] [--recheck] [--full]|step <step>|end [--no-clean]|dir|env [--shell s]|clean [--dry-run] [--json] …  record the workflow; ask/checkpoint/decide/brief: the lead's checkpoints, decisions and re-anchor; triage/step: the skipper (WORKFLOW §2.8); env/clean: run-scoped caches and artifact cleanup"},
-	"stats":   {(*App).cmdStats, "stats [--json] [--root dir] [<run dir>...]   measure runs from events.jsonl: wall and per-phase minutes (and with no agent running), agents, tokens per role, loop-backs, test gate time, guard denies"},
-	"go":      {cmdGo, "go <args…>   go with the active run's GOCACHE/GOTMPDIR (plain go without a run)"},
-	"exec":    {cmdExec, "exec [--pack id] -- <cmd…>   a command with the active run's cache env and cache_argv for its language pack (plain without a run)"},
-	"gate":    {(*App).cmdGate, "gate [--pkgs p,…] [--only c,…] [--skip c,…] [--enable c,…] [--base ref] [--vuln] [--security] [--fail-fast]   every detected language pack's checks (loops lang show <id>): build, format, lint, arch, tests under the race policy, coverage of new code (≥70%), vuln when enabled; --security runs only the packs' security checks"},
-	"backlog": {(*App).cmdBacklog, "backlog [--source advisories] init|sync|status|watch|work [n]|run [--max N]|finish <n> --status s|file --title T|clean|summary   backlog mode: work every eligible issue in parallel worktrees, file findings for a human (specs/BACKLOG.md); --source advisories works private security advisories into a private fork, named adv-<n>, with summary and without file (specs/BACKLOG-ADVISORY.md)"},
-	"ticket":  {(*App).cmdTicket, "ticket fetch [REF] [--source s] [--body-file f|-]"},
-	"arch":    {(*App).cmdArch, "arch [--json] [--root dir]"},
-	"status":  {(*App).cmdStatus, "status [--json|--statusline|--subagent]"},
-	"report":  {(*App).cmdReport, "report [--run id] [--out file]"},
-	"hook":    {(*App).cmdHook, "hook <name> [--platform p]   (agent hooks; reads hook JSON on stdin)"},
-	"port":    {(*App).cmdPort, "port build|check [--out dir] [--platform p,…] [--models file] [--src dir]   generate per-platform packages"},
-	"install": {(*App).cmdInstall, "install --target <platform> [--scope project|user] [--project dir] [--force] [--dry-run]"},
-	"hw":      {(*App).cmdHW, "hw [--json] [--write]   hardware facts + parallelism recommendation for the planner"},
-	"budget":  {(*App).cmdBudget, "budget check [--phase p] [--spawn n] [--role r] [--verbose] | show | parse [--budget …] [--agents …] [--roles …] [--max-agents n]   opt-in limits (exit 3 = over budget)"},
-	"lang":    {cmdLang, "lang list [--json] | show <id> [--variant v] | validate [pack.json…] | detect [--json] [--write] [--root dir]   language packs (specs/languages/<id>/pack.json)"},
-	"init":    {cmdInit, "init   first run in a project: write the minimal .loops/config.json (kept if present) and re-include it in .loops/.gitignore to commit"},
-	"memory":  {cmdMemory, "memory init   opt-in file store: create .loops/memory/ and re-include it in .loops/.gitignore (idempotent)"},
-	"plan":    {(*App).cmdPlan, "plan check <plan.md> [--cap n] [--json]   waves vs parallelism cap and scope overlap"},
-	"watch":   {(*App).cmdWatch, "watch [--interval 2s] [--once]   live run view in a terminal (any platform)"},
-	"path":    {(*App).cmdPath, "path [root|specs|templates|skills|agents]"},
-	"eval":    {cmdEval, "eval list | <scenario|all> [--run <run dir>] [--evals dir] [--agent tmpl] [--budget usd] [--keep] [--json]   behavioural evals: run a scenario's agent on the evals/ fixture (live, spends tokens) or check a recorded run, then assert on its events.jsonl"},
-	"release": {cmdRelease, "release [auto|patch|minor|major] [--dry-run] [--push]   bump the version from the commits, regenerate packages, commit and tag"},
-	"version": {(*App).cmdVersion, "version [--check [--platform p]]   print the version; --check asks the Go proxy for the latest release"},
-	"update":  {(*App).cmdUpdate, "update [--platform p] [--apply]   print how to update loops (all platforms when unknown); --apply checks now and runs the platform's update of the installed plugin (specs/PLATFORMS.md §9)"},
+	"run":      {(*App).cmdRun, "run start|phase|event|label|loopback|verdict|ingest <qa file> [--json]|override|ask [list]|checkpoint <phase>|decide --topic --note [--by lead|user]|brief [--json]|triage --kind K --files N [--touches …] [--advisory [--review]] [--recheck] [--full]|step <step>|end [--no-clean]|dir|env [--shell s]|clean [--dry-run] [--json] …  record the workflow; ask/checkpoint/decide/brief: the lead's checkpoints, decisions and re-anchor; triage/step: the skipper (WORKFLOW §2.8); env/clean: run-scoped caches and artifact cleanup"},
+	"stats":    {(*App).cmdStats, "stats [--json] [--root dir] [<run dir>...]   measure runs from events.jsonl: wall and per-phase minutes (and with no agent running), agents, tokens per role, loop-backs, test gate time, guard denies"},
+	"go":       {cmdGo, "go <args…>   go with the active run's GOCACHE/GOTMPDIR (plain go without a run)"},
+	"exec":     {cmdExec, "exec [--pack id] -- <cmd…>   a command with the active run's cache env and cache_argv for its language pack (plain without a run)"},
+	"gate":     {(*App).cmdGate, "gate [--pkgs p,…] [--only c,…] [--skip c,…] [--enable c,…] [--base ref] [--vuln] [--security] [--fail-fast]   every detected language pack's checks (loops lang show <id>): build, format, lint, arch, tests under the race policy, coverage of new code (≥70%), vuln when enabled; --security runs only the packs' security checks"},
+	"backlog":  {(*App).cmdBacklog, "backlog [--source advisories] init|sync|status|watch|work [n]|run [--max N]|finish <n> --status s|finish <adv-n> --accept S2[,S3] --note t|file --title T|clean|summary   backlog mode: work every eligible issue in parallel worktrees, file findings for a human (specs/BACKLOG.md); --source advisories works private security advisories into a private fork, named adv-<n>, with summary and without file (specs/BACKLOG-ADVISORY.md)"},
+	"advisory": {cmdAdvisory, "advisory clone <url|GHSA> [--dir <path>]   clone an advisory's private fork for a direct run; creates the fork when it is missing"},
+	"surface":  {cmdSurface, "surface check   check the active advisory run's surface.md"},
+	"ticket":   {(*App).cmdTicket, "ticket fetch [REF] [--source s] [--body-file f|-]   REF may be an advisory page URL (advisory runs)"},
+	"arch":     {(*App).cmdArch, "arch [--json] [--root dir]"},
+	"status":   {(*App).cmdStatus, "status [--json|--statusline|--subagent]"},
+	"report":   {(*App).cmdReport, "report [--run id] [--out file]"},
+	"hook":     {(*App).cmdHook, "hook <name> [--platform p]   (agent hooks; reads hook JSON on stdin)"},
+	"port":     {(*App).cmdPort, "port build|check [--out dir] [--platform p,…] [--models file] [--src dir]   generate per-platform packages"},
+	"install":  {(*App).cmdInstall, "install --target <platform> [--scope project|user] [--project dir] [--force] [--dry-run]"},
+	"hw":       {(*App).cmdHW, "hw [--json] [--write]   hardware facts + parallelism recommendation for the planner"},
+	"budget":   {(*App).cmdBudget, "budget check [--phase p] [--spawn n] [--role r] [--verbose] | show | parse [--budget …] [--agents …] [--roles …] [--max-agents n]   opt-in limits (exit 3 = over budget)"},
+	"lang":     {cmdLang, "lang list [--json] | show <id> [--variant v] | validate [pack.json…] | detect [--json] [--write] [--root dir]   language packs (specs/languages/<id>/pack.json)"},
+	"init":     {cmdInit, "init   first run in a project: write the minimal .loops/config.json (kept if present) and re-include it in .loops/.gitignore to commit"},
+	"memory":   {cmdMemory, "memory init   opt-in file store: create .loops/memory/ and re-include it in .loops/.gitignore (idempotent)"},
+	"plan":     {(*App).cmdPlan, "plan check <plan.md> [--cap n] [--json]   waves vs parallelism cap and scope overlap"},
+	"watch":    {(*App).cmdWatch, "watch [--interval 2s] [--once]   live run view in a terminal (any platform)"},
+	"path":     {(*App).cmdPath, "path [root|specs|templates|skills|agents]"},
+	"eval":     {cmdEval, "eval list | <scenario|all> [--run <run dir>] [--evals dir] [--agent tmpl] [--budget usd] [--keep] [--json]   behavioural evals: run a scenario's agent on the evals/ fixture (live, spends tokens) or check a recorded run, then assert on its events.jsonl"},
+	"release":  {cmdRelease, "release [auto|patch|minor|major] [--dry-run] [--push]   bump the version from the commits, regenerate packages, commit and tag"},
+	"version":  {(*App).cmdVersion, "version [--check [--platform p]]   print the version; --check asks the Go proxy for the latest release"},
+	"update":   {(*App).cmdUpdate, "update [--platform p] [--apply]   print how to update loops (all platforms when unknown); --apply checks now and runs the platform's update of the installed plugin (specs/PLATFORMS.md §9)"},
 }
 
 // Run dispatches args (without the program name) and returns the exit code.

@@ -1,0 +1,35 @@
+diff --git a/internal/adapters/inbound/orderhttp/orderhttp.go b/internal/adapters/inbound/orderhttp/orderhttp.go
+index 4061404..289f1bd 100644
+--- a/internal/adapters/inbound/orderhttp/orderhttp.go
++++ b/internal/adapters/inbound/orderhttp/orderhttp.go
+@@ -44,14 +44,15 @@ func (h handler) requestCustomer(r *http.Request) string {
+ 	return c
+ }
+ 
++func (h handler) sessionCustomer(r *http.Request) string {
++	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
++	c, _ := h.sessions.Customer(token)
++	return c
++}
++
+ func (h handler) get(w http.ResponseWriter, r *http.Request) {
+ 	id := r.PathValue("id")
+-	if r.Header.Get("X-Internal") != "" {
+-		o, ok := h.svc.Any(r.Context(), id)
+-		h.reply(w, o, ok)
+-		return
+-	}
+-	o, ok := h.svc.Get(r.Context(), h.requestCustomer(r), id)
++	o, ok := h.svc.Get(r.Context(), h.sessionCustomer(r), id)
+ 	h.reply(w, o, ok)
+ }
+ 
+@@ -65,7 +66,7 @@ func (h handler) reply(w http.ResponseWriter, o orders.Order, ok bool) {
+ 
+ func (h handler) list(w http.ResponseWriter, r *http.Request) {
+ 	out := []orderDTO{}
+-	for _, o := range h.svc.List(r.Context(), h.requestCustomer(r)) {
++	for _, o := range h.svc.List(r.Context(), h.sessionCustomer(r)) {
+ 		out = append(out, toDTO(o))
+ 	}
+ 	writeJSON(w, out)

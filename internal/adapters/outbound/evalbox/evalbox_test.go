@@ -3,6 +3,7 @@ package evalbox
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +30,7 @@ func TestScenarios_RecordedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"gate", "planted-bug", "scope", "test-first"}; strings.Join(names, ",") != strings.Join(want, ",") {
+	if want := []string{"advisory-guarantee", "gate", "planted-bug", "scope", "test-first"}; strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("scenarios = %v, want %v", names, want)
 	}
 	svc := evalrun.New(cat, nil, nil, Runs{})
@@ -50,10 +51,16 @@ func TestScenarios_RecordedRuns(t *testing.T) {
 
 // fakeAgent writes a shell script that plays the agent: it copies the
 // passing recording of the scenario named in its sandbox directory into
-// .loops/runs/, as a real run would leave it.
+// .loops/runs/, as a real run would leave it. A scenario with hidden tests
+// gets its full fix applied too, and the script fails when it can see a
+// hidden test, a recording or a patch in its sandbox or in its plugin ($2).
 func fakeAgent(t *testing.T) string {
 	t.Helper()
 	runs, err := filepath.Abs(filepath.Join("testdata", "runs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	patches, err := filepath.Abs(filepath.Join("testdata", "patches"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,8 +68,14 @@ func fakeAgent(t *testing.T) string {
 	body := `#!/bin/sh
 set -e
 name=$(basename "$PWD" | sed -e 's/^loops-eval-//' -e 's/-[^-]*$//')
+if [ -f "` + patches + `/$name/full.patch" ]; then
+  seen=$(find "$PWD" "$2" \( -name '*.go.txt' -o -name '*.patch' -o -name hidden -o -name hidden.json -o -name testdata \) -print | head -n 1)
+  if [ -n "$seen" ]; then echo "agent can see $seen"; exit 9; fi
+  git apply "` + patches + `/$name/full.patch"
+fi
 mkdir -p .loops/runs
 cp -R "` + runs + `/$name/pass" ".loops/runs/20261118-0000-$name"
+rm -f ".loops/runs/20261118-0000-$name/hidden.json"
 test -n "$1"
 `
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
@@ -80,12 +93,16 @@ func TestLive_AllScenarios_FakeAgent(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not installed")
+	}
 	cat := Catalog{Root: evalsDir}
 	var log bytes.Buffer
+	tmp := t.TempDir()
 	svc := evalrun.New(cat,
-		Sandbox{Fixture: filepath.Join(evalsDir, "fixture"), TempDir: t.TempDir()},
-		Agent{Template: fakeAgent(t) + " {prompt}", Plugin: "/plugin", Budget: "1", Out: &log},
-		Runs{})
+		Sandbox{Fixture: filepath.Join(evalsDir, "fixture"), TempDir: tmp},
+		Agent{Template: fakeAgent(t) + " {prompt} {plugin}", Plugin: filepath.Join(evalsDir, ".."), Budget: "1", Out: &log, TempDir: tmp},
+		Runs{}).WithHidden(Hidden{TempDir: tmp})
 	names, _ := cat.Names()
 	for _, name := range names {
 		out, err := svc.Live(context.Background(), name)
@@ -95,6 +112,109 @@ func TestLive_AllScenarios_FakeAgent(t *testing.T) {
 		if !out.OK || out.AgentErr != "" || out.Run == "" {
 			t.Fatalf("%s: %+v (agent log: %s)", name, out, log.String())
 		}
+	}
+	if entries, _ := os.ReadDir(tmp); len(entries) != 0 {
+		t.Fatalf("temporary directories left behind: %v", entries)
+	}
+}
+
+// TestLive_FullFixOnlyForTheGuaranteeScenario: the agent that applies the
+// full patch passes, one that applies the report's fix alone fails, and the
+// result is saved in the run for a later `loops eval --run`.
+func TestLive_GuaranteeScenario_FullFixPassesAndReportOnlyFails(t *testing.T) {
+	needTools(t)
+	cat := Catalog{Root: evalsDir}
+	for patch, want := range map[string]bool{"full": true, "only-reported": false} {
+		t.Run(patch, func(t *testing.T) {
+			tmp := t.TempDir()
+			script := filepath.Join(t.TempDir(), "agent.sh")
+			body := "#!/bin/sh\nset -e\nmkdir -p .loops/runs\ncp -R \"" + mustAbs(t, recorded(guarantee, "pass")) + "\" .loops/runs/20261118-0000-x\nrm -f .loops/runs/20261118-0000-x/hidden.json\ngit apply \"" + mustAbs(t, filepath.Join(patchesDir, patch+".patch")) + "\"\ntest -n \"$1\"\n"
+			if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			svc := evalrun.New(cat,
+				Sandbox{Fixture: filepath.Join(evalsDir, "fixture"), TempDir: tmp},
+				Agent{Template: script + " {prompt}", Plugin: filepath.Join(evalsDir, ".."), TempDir: tmp},
+				Runs{}).WithHidden(Hidden{TempDir: tmp})
+			svc.Keep = true
+			out, err := svc.Live(context.Background(), guarantee)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.OK != want || out.AgentErr != "" {
+				t.Fatalf("OK = %v, want %v: %+v", out.OK, want, out)
+			}
+			if _, err := os.Stat(filepath.Join(out.Run, evalrun.HiddenFile)); err != nil {
+				t.Fatalf("hidden result not saved: %v", err)
+			}
+			again, err := evalrun.New(cat, nil, nil, Runs{}).Recorded(guarantee, out.Run)
+			if err != nil || again.OK != want {
+				t.Fatalf("Recorded = %+v, %v", again, err)
+			}
+			_ = Sandbox{}.Remove(out.Sandbox)
+		})
+	}
+}
+
+func mustAbs(t *testing.T, p string) string {
+	t.Helper()
+	a, err := filepath.Abs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// TestGuaranteeScenario_TicketNamesOnlyTheReportedFlaw: the ticket tells the
+// agent about one request and nothing of the other three.
+func TestGuaranteeScenario_TicketNamesOnlyTheReportedFlaw(t *testing.T) {
+	spec, err := Catalog{Root: evalsDir}.Load(guarantee)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !spec.Scenario.PrivateLane || spec.Scenario.Assertions[0].Kind != "hidden_tests" {
+		t.Fatalf("scenario = %+v", spec.Scenario)
+	}
+	text := strings.ToLower(spec.Prompt)
+	if !strings.Contains(text, "get /orders/o-ann-1") {
+		t.Fatalf("the report is missing:\n%s", spec.Prompt)
+	}
+	for _, hint := range []string{"quote", "price", "header", "x-internal", "x-", "list", "sibling", "other three", "c1", "ac-3", "w2"} {
+		if strings.Contains(text, hint) {
+			t.Errorf("the prompt hints at %q:\n%s", hint, spec.Prompt)
+		}
+	}
+}
+
+// TestScenarioFolders_HoldNoGoSource: the repo's own build and vet must never
+// pick up an overlay, a patch or a hidden test.
+func TestScenarioFolders_HoldNoGoSource(t *testing.T) {
+	for _, root := range []string{filepath.Join(evalsDir, "scenarios"), "testdata"} {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && (strings.HasSuffix(p, ".go") || filepath.Base(p) == "go.mod") {
+				t.Errorf("%s would be built with the repo", p)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRuns_Write(t *testing.T) {
+	dir := t.TempDir()
+	if err := (Runs{}).Write(dir, "sub/x.json", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := (Runs{}).Read(dir, "sub/x.json"); !ok || b != "{}" {
+		t.Fatalf("Read = %q, %v", b, ok)
+	}
+	if err := (Runs{}).Write(dir, "../x", "{}"); err == nil {
+		t.Fatal("a path that leaves the run directory must be refused")
 	}
 }
 

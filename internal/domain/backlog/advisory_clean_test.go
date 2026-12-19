@@ -53,15 +53,29 @@ func TestCleanText(t *testing.T) {
 	}
 }
 
+func TestCleanWords(t *testing.T) {
+	got := CleanWords(" \n " + hostile + "\u00a0\u3000 end\r\n")
+	if r, bad := unsafeRune(got, ""); bad {
+		t.Fatalf("%q keeps %U", got, r)
+	}
+	if !strings.HasPrefix(got, "a[2Jb]52;c;ZXZpbA==c31md") || !strings.HasSuffix(got, "e f g h i j k l m nopqrstu end") {
+		t.Fatalf("CleanWords = %q", got)
+	}
+	// A control character parts no word here, and it does in oneLine.
+	if a, b := CleanWords("a\x00b"), oneLine("a\x00b", 9); a != "ab" || b != "a b" {
+		t.Fatalf("CleanWords = %q, oneLine = %q", a, b)
+	}
+}
+
 func TestOutFileIsClean(t *testing.T) {
 	rep := Report{Advisory: Advisory{GHSA: gA, Summary: hostile}}
 	lane := LaneOut{Tests: "line one\n\tgo test ./...\n" + hostile, Vectors: hostile + "\n- two", Draft: "Thank you.\n" + hostile}
 	for _, reason := range []string{"", "note " + hostile} {
-		out := OutFile(1, "clone /wt/"+hostile, reason, lane, rep)
+		out := OutFile(OutInput{N: 1, Ref: "clone /wt/" + hostile, Reason: reason, Lane: lane, Report: rep})
 		if r, bad := unsafeRune(out, "\n\t"); bad {
 			t.Fatalf("the file keeps %U:\n%q", r, out)
 		}
-		for _, w := range []string{"line one\n\tgo test ./...\n", "\n- two\n", "Thank you.\n"} {
+		for _, w := range []string{"> line one\n> \tgo test ./...\n", "\n> - two\n", "> Thank you.\n"} {
 			if !strings.Contains(out, w) {
 				t.Errorf("the file lost %q:\n%s", w, out)
 			}

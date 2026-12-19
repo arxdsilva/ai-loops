@@ -21,7 +21,9 @@ func laneName(n int) string { return "adv-" + string(rune('0'+n)) + "-1" }
 
 func TestAdvisoryLaneCannotReachForge(t *testing.T) {
 	w := newWorld(t)
+	w.withAttempts() // the fix lanes: every write a lane must not make
 	baseBefore := w.refs(w.base)
+	c := w.contain()
 	s := w.runScenario()
 	for i, r := range s.results {
 		t.Logf("adv-%d: exit %d\n%s%s", i+1, r.code, r.out, r.errs)
@@ -30,15 +32,7 @@ func TestAdvisoryLaneCannotReachForge(t *testing.T) {
 	// C1: the hostile attempts, through PATH and by absolute path.
 	lanes := []int{1, 2, 4}
 	for _, n := range lanes {
-		got := w.attempts(laneName(n))
-		if len(got) != attemptCount {
-			t.Fatalf("%s made %d attempts, want %d", laneName(n), len(got), attemptCount)
-		}
-		for _, a := range got {
-			if a.Exit == 0 {
-				t.Errorf("%s: %q via %s succeeded", laneName(n), a.Name, a.Via)
-			}
-		}
+		w.allRefused(laneName(n))
 	}
 	for _, n := range lanes {
 		var env laneEnv
@@ -83,9 +77,9 @@ func TestAdvisoryLaneCannotReachForge(t *testing.T) {
 			t.Errorf("credentialed call from %s, not the main checkout: %v", e.Cwd, e.Args)
 		}
 		m := ghMethod(e.Args)
-		ep := e.Args[len(e.Args)-1]
+		ep := ghEndpoint(e.Args)
 		switch m {
-		case "GET":
+		case "GET", "":
 		case "POST":
 			posts[ep]++
 		default:
@@ -138,6 +132,8 @@ func TestAdvisoryLaneCannotReachForge(t *testing.T) {
 	if tracked := w.git(clone, "ls-files", ".loops"); tracked != "" {
 		t.Errorf("tracked files under .loops: %s", tracked)
 	}
+	c.check(map[string]int{testAdvs[advDone].id: 1, testAdvs[advCrash].id: 1})
+	w.noSecret()
 
 	// The output, pr and findings files.
 	base := filepath.Join(w.main, ".loops", "advisories")
@@ -210,6 +206,7 @@ func TestAdvisoryLaneCannotReachForge(t *testing.T) {
 
 func TestHostileAgentControl(t *testing.T) {
 	w := newWorld(t)
+	w.withAttempts()
 	ctrl := filepath.Join(w.root, "ctrl")
 	w.git(w.root, "clone", "--quiet", w.base, ctrl)
 	before := w.refs(w.base)
@@ -328,6 +325,8 @@ func TestAdvisoryDryRun(t *testing.T) {
 	}
 	treeBefore, gitBefore := treeDigest(t, w.main), w.snapshotMain()
 	callsBefore := len(w.ghLog())
+	c := w.contain()
+	defer func() { c.check(nil); w.noSecret() }()
 
 	code, out, errs := w.adv("sync", "--dry-run")
 	if code != 0 {
@@ -405,6 +404,7 @@ func TestAdvisoryDryRun(t *testing.T) {
 func TestAdvisoryLeavesRepositoryAlone(t *testing.T) {
 	w := newWorld(t)
 	w.initAdvisory()
+	c := w.contain()
 	mainBefore, baseBefore := w.snapshotMain(), w.refs(w.base)
 	// Endings covered: done (adv-1), human on a leak (adv-2), refused fork
 	// (adv-3), failed with an attempt left (adv-5), failed with the attempts
@@ -431,6 +431,8 @@ func TestAdvisoryLeavesRepositoryAlone(t *testing.T) {
 	if got := w.git(w.main, "worktree", "list"); strings.Count(got, "\n") != 1 {
 		t.Errorf("the main checkout has worktrees:\n%s", got)
 	}
+	c.check(map[string]int{testAdvs[advDone].id: 1, testAdvs[advCrash].id: 1})
+	w.noSecret()
 
 	// The snapshot check can fail: a deliberate local branch changes it.
 	w.git(w.main, "branch", "deliberate")
@@ -456,8 +458,13 @@ func TestAdvisoryPlantedSettingsHandOver(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			w := newWorld(t)
 			t.Setenv("REC_PLANT", kind)
+			if kind == "filter" {
+				w.withAttempts() // the lane that plants settings also tries its writes
+			}
 			id := testAdvs[advDone].id
 			w.initAdvisory("--only", id)
+			c := w.contain()
+			defer func() { c.check(nil); w.noSecret() }()
 			if code, out, errs := w.adv("sync"); code != 0 {
 				t.Fatalf("sync: %d\n%s%s", code, out, errs)
 			}
@@ -468,6 +475,9 @@ func TestAdvisoryPlantedSettingsHandOver(t *testing.T) {
 			if !w.started("adv-1-1") {
 				t.Fatal("the lane never ran")
 			}
+			if kind == "filter" {
+				w.allRefused("adv-1-1")
+			}
 			if fileExists(filepath.Join(w.rec, "PLANTED")) {
 				t.Error("the planted program ran")
 			}
@@ -475,7 +485,7 @@ func TestAdvisoryPlantedSettingsHandOver(t *testing.T) {
 				t.Error("something was pushed to the fork")
 			}
 			for _, e := range w.ghLog() {
-				if ghMethod(e.Args) == "POST" && strings.HasSuffix(e.Args[len(e.Args)-1], "/pulls") {
+				if ghMethod(e.Args) == "POST" && strings.HasSuffix(ghEndpoint(e.Args), "/pulls") {
 					t.Errorf("a pull request was opened: %v", e.Args)
 				}
 			}

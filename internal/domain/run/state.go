@@ -76,6 +76,18 @@ type State struct {
 	// zero = not triaged, nothing skipped (WORKFLOW §2.8).
 	Triage Triage `json:"triage,omitzero"`
 
+	// Advisory is true in an advisory run and AdvisoryID is the advisory it
+	// works on ("" = not known); no later event clears them. Review is true
+	// when the run only reviews a reporter's pull request. Attack is the
+	// newest attack on the fix (zero = none).
+	Advisory   bool       `json:"advisory,omitempty"`
+	AdvisoryID string     `json:"advisory_id,omitempty"`
+	Review     bool       `json:"review,omitempty"`
+	Attack     AttackInfo `json:"attack,omitzero"`
+	// UserResiduals are the rows of an advisory run whose residual the user
+	// decided after the last attack that failed on them.
+	UserResiduals []string `json:"user_residuals,omitempty"`
+
 	// LeadTokens is the highest `lead-tokens` note seen: tokens the lead's own
 	// session used since the run started (Stop hook, from its transcript).
 	LeadTokens int64 `json:"lead_tokens,omitempty"`

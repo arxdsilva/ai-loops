@@ -17,7 +17,7 @@ var errPipe = fmt.Errorf("%w: pr.md is not a regular file in %s", ErrLaneFile, g
 // done or not, with what could be read; a lane whose process died too.
 func TestAdvisoryRefusedFileHandsOver(t *testing.T) {
 	for name, lane := range map[string]backlog.LaneRun{
-		"done":        {Dir: "/run", Events: events("done", ""), PRBody: "Field access is now enforced."},
+		"done":        laneRun(laneMap, "done", "", "Field access is now enforced."),
 		"abandoned":   {Dir: "/run", Events: events("abandoned", "")},
 		"nothing":     {},
 		"with no end": {Dir: "/run", Events: events("done", "")[:1]},

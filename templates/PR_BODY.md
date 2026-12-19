@@ -19,6 +19,9 @@ New-code coverage: <X>% (min 70%), tests run under each pack's race policy
 ## Risk / rollback
 <what could go wrong; how to revert; migrations and their direction>
 
+## Breaking changes
+- <each changed behaviour that a caller, client or stored data can notice: what changed, who is affected, how to migrate; or "none"; advisory runs: `specs/ADVISORY.md §13`>
+
 ## Decisions and assumptions
 - <each `loops run decide` the lead or user took, and each charter assumption, one line: what and why; or "none">
 

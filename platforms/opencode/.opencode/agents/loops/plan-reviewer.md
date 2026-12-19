@@ -43,6 +43,10 @@ Project rules win: when you follow a project rule over a loops rule, record it w
    - a lane whose end state no other agent can check.
 
    Missing subtraction, or repetitive work with no lever, is non-blocking unless it makes a lane unverifiable.
+3e. Advisory run (`specs/ADVISORY.md §4, §5, §11`): each is blocking.
+   - `surface.md` has no `history` pass, or its passes are a restatement of the report's text rather than searches from the guarantee and root cause (each pass names what it searched that the report does not mention);
+   - a `fix` row is in no lane's Behaviour, or has no named test in its Claims;
+   - a row is marked `fixed` or `safe` without evidence, or the plan covers only the reported path while the map lists more rows.
 4. Check claims: each is specific and testable, has named evidence, maps to an AC; every AC has a claim and a proof plan with edge cases.
 5. Check layering (`specs/ARCHITECTURE.md`), consistency (ordering, idempotency, clocks, migrations), compatibility, performance measurement on hot paths.
 6. Check model tiers and waves against `loops:parallel-work`: a model above the role's tier needs a reason in the model column (concurrency, consistency, migration, product judgement), and test or docs lanes that only wait on the contract belong in wave 1 (WORKFLOW §2.3). Spot-check the code facts the plan's correctness hinges on (contract signatures, `Starts at` lines) in one batched call (CONTEXT_DISCIPLINE §16a); do not re-map the code.

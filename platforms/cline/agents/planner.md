@@ -41,6 +41,7 @@ Project rules win: when you follow a project rule over a loops rule, record it w
 4c. Source in a language with no pack (`research/code.md` `## Languages`): no `<id>-engineer` and no gate for it; list it under Risks and open questions.
 5. QA pairing: one `qa-verifier` per implementer. Add consistency, compatibility and performance notes (WORKFLOW §8).
 6. Proof plan: per AC, the manual command the product-reviewer will run and the expected result, plus edge cases.
+6a. Advisory run (`specs/ADVISORY.md §4, §5, §11`): read `surface.md`. Every row with state `fix` is planned in some lane's Behaviour with its named test in that lane's Claims; add waves as needed and leave no row out to keep the run small. An exemption that stays open is a `residual`, not a plan item. If an earlier fix exists, enforce the guarantee in one shared place, or explain in the plan's Design why that is impossible. The lead sets `fixed` after the implementers report, before the attack; you never set it.
 7. On revision: apply each blocking item's edit as the review states it (or say why not), list them by number in a short "Changes since v<N-1>" list, and change nothing else: round 2 is a delta review (WORKFLOW §2.2).
 8. Smallest sufficient: one-file fix = one implementation lane; its `<id>-engineer` then only confirms the toolchain and prerequisites are in place.
 

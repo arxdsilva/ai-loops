@@ -178,3 +178,24 @@ func TestPlan(t *testing.T) {
 		}
 	}
 }
+
+func TestParseForReadsAnAttackNameAsALaneOutsideAdvisoryRuns(t *testing.T) {
+	text := "# QA attack r1\n\n## Claims\n### C1: x - VERIFIED\n\nVerdict: VERIFIED\n"
+	for _, name := range []string{"attack.r1.md", "qa-attack.r1.md"} {
+		d, err := ParseFor(name, text, false)
+		if err != nil || d.Kind != KindLane || d.Name != "attack" || len(d.Items) != 1 {
+			t.Fatalf("%s: %+v %v", name, d, err)
+		}
+		if _, err := ParseFor(name, text, true); err == nil {
+			t.Errorf("%s: an advisory run reads it strictly", name)
+		}
+		if d, err := Parse(name, attackOK); err != nil || d.Kind != KindAttack {
+			t.Errorf("Parse stays strict: %+v %v", d, err)
+		}
+	}
+	if d, err := ParseFor("quality.r1.md", qualityFile, false); err != nil || d.Kind != KindQuality {
+		t.Fatalf("%+v %v", d, err)
+	}
+}
+
+const attackOK = "# Attack r1\n\nAgent: qa-attack | Role: bypass-tester | Round: 1\nRan against: read only: no service\n\n## Own search\n- guarantee: grep of readers: three\n\n## Attempts\n- list endpoint: read by code\n\n## Findings\nNone.\n\nVerdict: VERIFIED\n"

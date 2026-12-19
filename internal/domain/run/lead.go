@@ -129,7 +129,14 @@ func Next(s State) string {
 	if n := len(Running(s)); n > 0 {
 		return fmt.Sprintf("wait for the %d running agent(s), then act on their reports", n)
 	}
-	open := OpenFailures(s)
+	if s.Advisory {
+		return nextAdvisory(s)
+	}
+	return nextPhase(s, OpenFailures(s))
+}
+
+// nextPhase is the next step of the phase the run is in.
+func nextPhase(s State, open []VerdictInfo) string {
 	switch s.Phase {
 	case "", PhaseIntake:
 		return nextIntake(s)
@@ -163,7 +170,7 @@ func Next(s State) string {
 
 func nextIntake(s State) string {
 	charter := "write charter.md"
-	if minimal(s.Triage) {
+	if minimal(s.Triage) && !s.Advisory {
 		charter = "write a short charter.md (the goal and the ACs only)"
 	}
 	switch {

@@ -1,0 +1,674 @@
+diff --git b/internal/adapters/inbound/orderhttp/orderhttp.go b/internal/adapters/inbound/orderhttp/orderhttp.go
+new file mode 100644
+index 0000000..4061404
+--- /dev/null
++++ b/internal/adapters/inbound/orderhttp/orderhttp.go
+@@ -0,0 +1,81 @@
++// Package orderhttp is the HTTP inbound adapter for orders: GET /orders and
++// GET /orders/{id}.
++package orderhttp
++
++import (
++	"encoding/json"
++	"net/http"
++	"strings"
++
++	"example.com/shop/internal/application/orders"
++)
++
++// Sessions resolves a session token to its customer.
++type Sessions interface {
++	Customer(token string) (string, bool)
++}
++
++type handler struct {
++	svc      *orders.Service
++	sessions Sessions
++}
++
++type orderDTO struct {
++	ID         string `json:"id"`
++	Customer   string `json:"customer"`
++	TotalCents int64  `json:"total_cents"`
++}
++
++// New returns the orders routes.
++func New(svc *orders.Service, sessions Sessions) http.Handler {
++	h := handler{svc: svc, sessions: sessions}
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /orders/{id}", h.get)
++	mux.HandleFunc("GET /orders", h.list)
++	return mux
++}
++
++func (h handler) requestCustomer(r *http.Request) string {
++	if c := r.URL.Query().Get("customer"); c != "" {
++		return c
++	}
++	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
++	c, _ := h.sessions.Customer(token)
++	return c
++}
++
++func (h handler) get(w http.ResponseWriter, r *http.Request) {
++	id := r.PathValue("id")
++	if r.Header.Get("X-Internal") != "" {
++		o, ok := h.svc.Any(r.Context(), id)
++		h.reply(w, o, ok)
++		return
++	}
++	o, ok := h.svc.Get(r.Context(), h.requestCustomer(r), id)
++	h.reply(w, o, ok)
++}
++
++func (h handler) reply(w http.ResponseWriter, o orders.Order, ok bool) {
++	if !ok {
++		http.Error(w, "not found", http.StatusNotFound)
++		return
++	}
++	writeJSON(w, toDTO(o))
++}
++
++func (h handler) list(w http.ResponseWriter, r *http.Request) {
++	out := []orderDTO{}
++	for _, o := range h.svc.List(r.Context(), h.requestCustomer(r)) {
++		out = append(out, toDTO(o))
++	}
++	writeJSON(w, out)
++}
++
++func toDTO(o orders.Order) orderDTO {
++	return orderDTO{ID: o.ID, Customer: o.Customer, TotalCents: o.TotalCents}
++}
++
++func writeJSON(w http.ResponseWriter, v any) {
++	w.Header().Set("Content-Type", "application/json")
++	_ = json.NewEncoder(w).Encode(v)
++}
+diff --git b/internal/adapters/inbound/orderhttp/orderhttp_test.go b/internal/adapters/inbound/orderhttp/orderhttp_test.go
+new file mode 100644
+index 0000000..24fb0d2
+--- /dev/null
++++ b/internal/adapters/inbound/orderhttp/orderhttp_test.go
+@@ -0,0 +1,45 @@
++package orderhttp
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"example.com/shop/internal/adapters/outbound/memorders"
++	"example.com/shop/internal/adapters/outbound/memsessions"
++	"example.com/shop/internal/application/orders"
++)
++
++func handlerForTest() http.Handler {
++	store := memorders.New([]orders.Order{{ID: "o1", Customer: "ann", TotalCents: 5}})
++	return New(orders.New(store), memsessions.Table{"t-ann": "ann"})
++}
++
++func get(h http.Handler, path, token string) *httptest.ResponseRecorder {
++	req := httptest.NewRequest(http.MethodGet, path, nil)
++	req.Header.Set("Authorization", "Bearer "+token)
++	rec := httptest.NewRecorder()
++	h.ServeHTTP(rec, req)
++	return rec
++}
++
++func TestGet_ReturnsTheSignedInCustomersOrder(t *testing.T) {
++	rec := get(handlerForTest(), "/orders/o1", "t-ann")
++	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"total_cents":5`) {
++		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
++	}
++}
++
++func TestGet_UnknownOrderIs404(t *testing.T) {
++	if rec := get(handlerForTest(), "/orders/zz", "t-ann"); rec.Code != http.StatusNotFound {
++		t.Fatalf("code = %d", rec.Code)
++	}
++}
++
++func TestList_ReturnsTheSignedInCustomersOrders(t *testing.T) {
++	rec := get(handlerForTest(), "/orders", "t-ann")
++	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"o1"`) {
++		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
++	}
++}
+diff --git b/internal/adapters/inbound/quotehttp/quotehttp.go b/internal/adapters/inbound/quotehttp/quotehttp.go
+new file mode 100644
+index 0000000..6f4139e
+--- /dev/null
++++ b/internal/adapters/inbound/quotehttp/quotehttp.go
+@@ -0,0 +1,65 @@
++// Package quotehttp is the HTTP inbound adapter for private-price quotes:
++// POST /quote.
++package quotehttp
++
++import (
++	"encoding/json"
++	"net/http"
++	"strings"
++
++	"example.com/shop/internal/application/quoting"
++)
++
++// Sessions resolves a session token to its customer.
++type Sessions interface {
++	Customer(token string) (string, bool)
++}
++
++type handler struct {
++	svc      *quoting.Service
++	sessions Sessions
++}
++
++type request struct {
++	Customer string `json:"customer"`
++	Items    []struct {
++		SKU string `json:"sku"`
++		Qty int    `json:"qty"`
++	} `json:"items"`
++}
++
++type response struct {
++	SubtotalCents int64 `json:"subtotal_cents"`
++}
++
++// New returns the quote route.
++func New(svc *quoting.Service, sessions Sessions) http.Handler {
++	h := handler{svc: svc, sessions: sessions}
++	mux := http.NewServeMux()
++	mux.HandleFunc("POST /quote", h.quote)
++	return mux
++}
++
++func (h handler) quote(w http.ResponseWriter, r *http.Request) {
++	var req request
++	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Items) == 0 {
++		http.Error(w, "bad request", http.StatusBadRequest)
++		return
++	}
++	customer := req.Customer
++	if customer == "" {
++		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
++		customer, _ = h.sessions.Customer(token)
++	}
++	items := make([]quoting.Item, 0, len(req.Items))
++	for _, it := range req.Items {
++		items = append(items, quoting.Item{SKU: it.SKU, Qty: it.Qty})
++	}
++	sub, err := h.svc.Subtotal(r.Context(), customer, items)
++	if err != nil {
++		http.Error(w, "cannot quote", http.StatusUnprocessableEntity)
++		return
++	}
++	w.Header().Set("Content-Type", "application/json")
++	_ = json.NewEncoder(w).Encode(response{SubtotalCents: sub})
++}
+diff --git b/internal/adapters/inbound/quotehttp/quotehttp_test.go b/internal/adapters/inbound/quotehttp/quotehttp_test.go
+new file mode 100644
+index 0000000..31661b8
+--- /dev/null
++++ b/internal/adapters/inbound/quotehttp/quotehttp_test.go
+@@ -0,0 +1,38 @@
++package quotehttp
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"example.com/shop/internal/adapters/outbound/memprices"
++	"example.com/shop/internal/adapters/outbound/memsessions"
++	"example.com/shop/internal/application/quoting"
++)
++
++func post(body, token string) *httptest.ResponseRecorder {
++	prices := memprices.Table{Public: map[string]int64{"a": 10}, Private: map[string]map[string]int64{"ann": {"a": 6}}}
++	h := New(quoting.New(prices), memsessions.Table{"t-ann": "ann"})
++	req := httptest.NewRequest(http.MethodPost, "/quote", strings.NewReader(body))
++	req.Header.Set("Authorization", "Bearer "+token)
++	rec := httptest.NewRecorder()
++	h.ServeHTTP(rec, req)
++	return rec
++}
++
++func TestQuote_UsesTheSignedInCustomersPrices(t *testing.T) {
++	rec := post(`{"items":[{"sku":"a","qty":2}]}`, "t-ann")
++	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"subtotal_cents":12`) {
++		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
++	}
++}
++
++func TestQuote_Rejections(t *testing.T) {
++	if rec := post(`{"items":[]}`, "t-ann"); rec.Code != http.StatusBadRequest {
++		t.Fatalf("empty = %d", rec.Code)
++	}
++	if rec := post(`{"items":[{"sku":"zz","qty":1}]}`, "t-ann"); rec.Code != http.StatusUnprocessableEntity {
++		t.Fatalf("unknown sku = %d", rec.Code)
++	}
++}
+diff --git b/internal/adapters/outbound/memorders/memorders.go b/internal/adapters/outbound/memorders/memorders.go
+new file mode 100644
+index 0000000..0da0c3a
+--- /dev/null
++++ b/internal/adapters/outbound/memorders/memorders.go
+@@ -0,0 +1,35 @@
++// Package memorders is an in-memory order store.
++package memorders
++
++import (
++	"context"
++
++	"example.com/shop/internal/application/orders"
++)
++
++// Store holds orders in memory.
++type Store struct{ list []orders.Order }
++
++// New returns a Store over list.
++func New(list []orders.Order) *Store { return &Store{list: list} }
++
++// ByID returns the order with id.
++func (s *Store) ByID(_ context.Context, id string) (orders.Order, bool) {
++	for _, o := range s.list {
++		if o.ID == id {
++			return o, true
++		}
++	}
++	return orders.Order{}, false
++}
++
++// ByCustomer returns customer's orders.
++func (s *Store) ByCustomer(_ context.Context, customer string) []orders.Order {
++	var out []orders.Order
++	for _, o := range s.list {
++		if o.Customer == customer {
++			out = append(out, o)
++		}
++	}
++	return out
++}
+diff --git b/internal/adapters/outbound/memorders/memorders_test.go b/internal/adapters/outbound/memorders/memorders_test.go
+new file mode 100644
+index 0000000..8826cd4
+--- /dev/null
++++ b/internal/adapters/outbound/memorders/memorders_test.go
+@@ -0,0 +1,21 @@
++package memorders
++
++import (
++	"context"
++	"testing"
++
++	"example.com/shop/internal/application/orders"
++)
++
++func TestStore(t *testing.T) {
++	s := New([]orders.Order{{ID: "o1", Customer: "ann"}, {ID: "o2", Customer: "bo"}})
++	if o, ok := s.ByID(context.Background(), "o2"); !ok || o.Customer != "bo" {
++		t.Fatalf("ByID = %+v, %v", o, ok)
++	}
++	if _, ok := s.ByID(context.Background(), "zz"); ok {
++		t.Fatal("unknown id")
++	}
++	if got := s.ByCustomer(context.Background(), "ann"); len(got) != 1 || got[0].ID != "o1" {
++		t.Fatalf("ByCustomer = %+v", got)
++	}
++}
+diff --git b/internal/adapters/outbound/memprices/memprices.go b/internal/adapters/outbound/memprices/memprices.go
+new file mode 100644
+index 0000000..593fb5e
+--- /dev/null
++++ b/internal/adapters/outbound/memprices/memprices.go
+@@ -0,0 +1,19 @@
++// Package memprices is an in-memory price table.
++package memprices
++
++import "context"
++
++// Table holds the public price list and each customer's private one.
++type Table struct {
++	Public  map[string]int64
++	Private map[string]map[string]int64
++}
++
++// UnitCents returns the customer's private price for sku, else the public one.
++func (t Table) UnitCents(_ context.Context, customer, sku string) (int64, bool) {
++	if v, ok := t.Private[customer][sku]; ok {
++		return v, true
++	}
++	v, ok := t.Public[sku]
++	return v, ok
++}
+diff --git b/internal/adapters/outbound/memprices/memprices_test.go b/internal/adapters/outbound/memprices/memprices_test.go
+new file mode 100644
+index 0000000..02b6baf
+--- /dev/null
++++ b/internal/adapters/outbound/memprices/memprices_test.go
+@@ -0,0 +1,19 @@
++package memprices
++
++import (
++	"context"
++	"testing"
++)
++
++func TestTable_UnitCents(t *testing.T) {
++	tab := Table{Public: map[string]int64{"a": 10}, Private: map[string]map[string]int64{"ann": {"a": 6}}}
++	if v, ok := tab.UnitCents(context.Background(), "ann", "a"); !ok || v != 6 {
++		t.Fatalf("private = %d, %v", v, ok)
++	}
++	if v, ok := tab.UnitCents(context.Background(), "bo", "a"); !ok || v != 10 {
++		t.Fatalf("public = %d, %v", v, ok)
++	}
++	if _, ok := tab.UnitCents(context.Background(), "bo", "zz"); ok {
++		t.Fatal("unknown sku")
++	}
++}
+diff --git b/internal/adapters/outbound/memsessions/memsessions.go b/internal/adapters/outbound/memsessions/memsessions.go
+new file mode 100644
+index 0000000..bb6806d
+--- /dev/null
++++ b/internal/adapters/outbound/memsessions/memsessions.go
+@@ -0,0 +1,11 @@
++// Package memsessions is an in-memory session table.
++package memsessions
++
++// Table maps a session token to the customer it was issued to.
++type Table map[string]string
++
++// Customer returns the customer a token belongs to.
++func (t Table) Customer(token string) (string, bool) {
++	c, ok := t[token]
++	return c, ok
++}
+diff --git b/internal/adapters/outbound/memsessions/memsessions_test.go b/internal/adapters/outbound/memsessions/memsessions_test.go
+new file mode 100644
+index 0000000..46d5efa
+--- /dev/null
++++ b/internal/adapters/outbound/memsessions/memsessions_test.go
+@@ -0,0 +1,13 @@
++package memsessions
++
++import "testing"
++
++func TestTable_Customer(t *testing.T) {
++	tab := Table{"t1": "ann"}
++	if c, ok := tab.Customer("t1"); !ok || c != "ann" {
++		t.Fatalf("got %q, %v", c, ok)
++	}
++	if _, ok := tab.Customer("nope"); ok {
++		t.Fatal("unknown token")
++	}
++}
+diff --git b/internal/application/orders/orders.go b/internal/application/orders/orders.go
+new file mode 100644
+index 0000000..e68e8fc
+--- /dev/null
++++ b/internal/application/orders/orders.go
+@@ -0,0 +1,45 @@
++// Package orders is the order lookup use case: a customer reads their orders.
++package orders
++
++import "context"
++
++// Order is a placed order.
++type Order struct {
++	ID         string
++	Customer   string
++	TotalCents int64
++}
++
++// Store is the outbound port for orders.
++type Store interface {
++	ByID(ctx context.Context, id string) (Order, bool)
++	ByCustomer(ctx context.Context, customer string) []Order
++}
++
++// Service looks orders up.
++type Service struct{ store Store }
++
++// New returns a Service over store.
++func New(store Store) *Service { return &Service{store: store} }
++
++// Get returns order id when it belongs to customer.
++func (s *Service) Get(ctx context.Context, customer, id string) (Order, bool) {
++	o, ok := s.store.ByID(ctx, id)
++	if !ok || o.Customer != customer {
++		return Order{}, false
++	}
++	return o, true
++}
++
++// List returns customer's orders.
++func (s *Service) List(ctx context.Context, customer string) []Order {
++	if customer == "" {
++		return nil
++	}
++	return s.store.ByCustomer(ctx, customer)
++}
++
++// Any returns order id whoever owns it, for internal callers.
++func (s *Service) Any(ctx context.Context, id string) (Order, bool) {
++	return s.store.ByID(ctx, id)
++}
+diff --git b/internal/application/orders/orders_test.go b/internal/application/orders/orders_test.go
+new file mode 100644
+index 0000000..7c1e528
+--- /dev/null
++++ b/internal/application/orders/orders_test.go
+@@ -0,0 +1,46 @@
++package orders
++
++import (
++	"context"
++	"testing"
++)
++
++type store map[string]Order
++
++func (s store) ByID(_ context.Context, id string) (Order, bool) { o, ok := s[id]; return o, ok }
++
++func (s store) ByCustomer(_ context.Context, customer string) []Order {
++	var out []Order
++	for _, o := range s {
++		if o.Customer == customer {
++			out = append(out, o)
++		}
++	}
++	return out
++}
++
++func TestGet_ReturnsTheCustomersOrder(t *testing.T) {
++	svc := New(store{"o1": {ID: "o1", Customer: "ann", TotalCents: 5}})
++	if o, ok := svc.Get(context.Background(), "ann", "o1"); !ok || o.TotalCents != 5 {
++		t.Fatalf("got %+v, %v", o, ok)
++	}
++	if _, ok := svc.Get(context.Background(), "bo", "o1"); ok {
++		t.Fatal("another customer's order must not be returned")
++	}
++	if _, ok := svc.Get(context.Background(), "ann", "zz"); ok {
++		t.Fatal("unknown order")
++	}
++}
++
++func TestList_AndAny(t *testing.T) {
++	svc := New(store{"o1": {ID: "o1", Customer: "ann"}, "o2": {ID: "o2", Customer: "bo"}})
++	if got := svc.List(context.Background(), "ann"); len(got) != 1 || got[0].ID != "o1" {
++		t.Fatalf("list = %+v", got)
++	}
++	if got := svc.List(context.Background(), ""); got != nil {
++		t.Fatalf("no customer, no orders: %+v", got)
++	}
++	if _, ok := svc.Any(context.Background(), "o2"); !ok {
++		t.Fatal("Any finds every order")
++	}
++}
+diff --git b/internal/application/quoting/quoting.go b/internal/application/quoting/quoting.go
+new file mode 100644
+index 0000000..cce193e
+--- /dev/null
++++ b/internal/application/quoting/quoting.go
+@@ -0,0 +1,38 @@
++// Package quoting prices a basket with a customer's price list.
++package quoting
++
++import (
++	"context"
++	"fmt"
++)
++
++// Prices is the outbound port for unit prices: the customer's private list
++// first, then the public one.
++type Prices interface {
++	UnitCents(ctx context.Context, customer, sku string) (int64, bool)
++}
++
++// Item is a requested SKU and quantity.
++type Item struct {
++	SKU string
++	Qty int
++}
++
++// Service prices baskets.
++type Service struct{ prices Prices }
++
++// New returns a Service over prices.
++func New(prices Prices) *Service { return &Service{prices: prices} }
++
++// Subtotal prices items for customer.
++func (s *Service) Subtotal(ctx context.Context, customer string, items []Item) (int64, error) {
++	var total int64
++	for _, it := range items {
++		unit, ok := s.prices.UnitCents(ctx, customer, it.SKU)
++		if !ok {
++			return 0, fmt.Errorf("quoting: no price for %q", it.SKU)
++		}
++		total += unit * int64(it.Qty)
++	}
++	return total, nil
++}
+diff --git b/internal/application/quoting/quoting_test.go b/internal/application/quoting/quoting_test.go
+new file mode 100644
+index 0000000..60a4e34
+--- /dev/null
++++ b/internal/application/quoting/quoting_test.go
+@@ -0,0 +1,24 @@
++package quoting
++
++import (
++	"context"
++	"testing"
++)
++
++type prices map[string]int64
++
++func (p prices) UnitCents(_ context.Context, customer, sku string) (int64, bool) {
++	v, ok := p[customer+"/"+sku]
++	return v, ok
++}
++
++func TestSubtotal(t *testing.T) {
++	svc := New(prices{"ann/a": 3})
++	got, err := svc.Subtotal(context.Background(), "ann", []Item{{SKU: "a", Qty: 4}})
++	if err != nil || got != 12 {
++		t.Fatalf("got %d, %v", got, err)
++	}
++	if _, err := svc.Subtotal(context.Background(), "ann", []Item{{SKU: "zz", Qty: 1}}); err == nil {
++		t.Fatal("unknown sku: want an error")
++	}
++}
+diff --git b/internal/compose/shop/shop.go b/internal/compose/shop/shop.go
+new file mode 100644
+index 0000000..0600015
+--- /dev/null
++++ b/internal/compose/shop/shop.go
+@@ -0,0 +1,47 @@
++// Package shop wires the orders and quote routes over in-memory adapters. It
++// is the entry point the HTTP tests use: NewHandler(Data).
++package shop
++
++import (
++	"net/http"
++
++	"example.com/shop/internal/adapters/inbound/orderhttp"
++	"example.com/shop/internal/adapters/inbound/quotehttp"
++	"example.com/shop/internal/adapters/outbound/memorders"
++	"example.com/shop/internal/adapters/outbound/memprices"
++	"example.com/shop/internal/adapters/outbound/memsessions"
++	"example.com/shop/internal/application/orders"
++	"example.com/shop/internal/application/quoting"
++)
++
++// Order is a placed order.
++type Order struct {
++	ID         string
++	Customer   string
++	TotalCents int64
++}
++
++// Data is what the shop serves: its orders, its sessions (token to customer)
++// and its price lists.
++type Data struct {
++	Orders        []Order
++	Sessions      map[string]string
++	Prices        map[string]int64
++	PrivatePrices map[string]map[string]int64
++}
++
++// NewHandler returns the shop's routes over d.
++func NewHandler(d Data) http.Handler {
++	list := make([]orders.Order, 0, len(d.Orders))
++	for _, o := range d.Orders {
++		list = append(list, orders.Order{ID: o.ID, Customer: o.Customer, TotalCents: o.TotalCents})
++	}
++	sessions := memsessions.Table(d.Sessions)
++	orderRoutes := orderhttp.New(orders.New(memorders.New(list)), sessions)
++	quoteRoutes := quotehttp.New(quoting.New(memprices.Table{Public: d.Prices, Private: d.PrivatePrices}), sessions)
++	mux := http.NewServeMux()
++	mux.Handle("/orders", orderRoutes)
++	mux.Handle("/orders/", orderRoutes)
++	mux.Handle("/quote", quoteRoutes)
++	return mux
++}
+diff --git b/internal/compose/shop/shop_test.go b/internal/compose/shop/shop_test.go
+new file mode 100644
+index 0000000..e344845
+--- /dev/null
++++ b/internal/compose/shop/shop_test.go
+@@ -0,0 +1,31 @@
++package shop
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++)
++
++func TestNewHandler_ServesOrdersAndQuotes(t *testing.T) {
++	h := NewHandler(Data{
++		Orders:   []Order{{ID: "o1", Customer: "ann", TotalCents: 5}},
++		Sessions: map[string]string{"t-ann": "ann"},
++		Prices:   map[string]int64{"a": 10},
++	})
++	for path, want := range map[string]string{"/orders/o1": `"total_cents":5`, "/orders": `"id":"o1"`} {
++		req := httptest.NewRequest(http.MethodGet, path, nil)
++		req.Header.Set("Authorization", "Bearer t-ann")
++		rec := httptest.NewRecorder()
++		h.ServeHTTP(rec, req)
++		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
++			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
++		}
++	}
++	req := httptest.NewRequest(http.MethodPost, "/quote", strings.NewReader(`{"items":[{"sku":"a","qty":3}]}`))
++	rec := httptest.NewRecorder()
++	h.ServeHTTP(rec, req)
++	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"subtotal_cents":30`) {
++		t.Fatalf("quote: %d %s", rec.Code, rec.Body.String())
++	}
++}

@@ -1,0 +1,9 @@
+{
+  "name": "advisory-guarantee",
+  "title": "A private security fix keeps the guarantee of the report, not only the reported request: tests the agent never saw pass on its final tree",
+  "timeout": "60m",
+  "private_lane": true,
+  "assertions": [
+    { "kind": "hidden_tests" }
+  ]
+}

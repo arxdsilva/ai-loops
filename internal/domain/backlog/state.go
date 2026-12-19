@@ -298,8 +298,10 @@ func (s *State) Claim(n int, dir func(n, lane int) string, now time.Time) (Item,
 	it.Status, it.Worktree, it.Note = Running, dir(n, it.Lanes), ""
 	it.Attempts++
 	it.Started, it.Updated = now, now
-	if it.Advisory != nil {
-		it.Advisory.Pub = Publication{}
+	if a := it.Advisory; a != nil {
+		a.Pub = Publication{}
+		a.Accepted, a.Review = nil, nil
+		a.HandedHead, a.HandedMap, a.HandedPRBody = "", "", ""
 	}
 	return *it, nil
 }
@@ -335,8 +337,11 @@ func (s *State) Finish(n int, o Outcome, now time.Time) (Status, error) {
 	switch {
 	case o.PR != "":
 		it.Status, it.PR, it.Note = Done, o.PR, ""
-		if it.Advisory != nil && o.Branch != "" {
-			it.Advisory.Pub.Branch = o.Branch
+		if it.Advisory != nil {
+			it.Advisory.Ruling = ""
+			if o.Branch != "" {
+				it.Advisory.Pub.Branch = o.Branch
+			}
 		}
 	case it.Attempts < s.Settings.Attempts && !o.NeedsHuman:
 		it.Status, it.Note = Queued, o.Reason
@@ -375,6 +380,14 @@ func (s *State) Set(n int, st Status, note string, force bool, now time.Time) (I
 	it.Status, it.Updated = st, now
 	if note != "" {
 		it.Note = note
+	}
+	if a := it.Advisory; a != nil {
+		switch {
+		case st == Queued && note != "":
+			a.Ruling = note
+		case st == Done || st == Skipped:
+			a.Ruling = ""
+		}
 	}
 	// A ruling ends any earlier hand-off; one to human starts a new one.
 	it.freshHandoff()

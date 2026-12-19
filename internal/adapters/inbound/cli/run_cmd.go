@@ -123,9 +123,18 @@ func (a *App) runStart(ctx context.Context, args []string) int {
 	if code := a.requireInit(); code != 0 {
 		return code
 	}
+	advisory, ghsa, err := a.startSignal(ctx, *ticket, *source)
+	if err != nil {
+		return a.refuse("run start", err.Error())
+	}
 	id, err := a.Tracker.Start(ctx, tracker.StartInput{Title: *title, Ticket: *ticket, Source: *source})
 	if err != nil {
 		return a.fail("run start", err)
+	}
+	if advisory {
+		if err := a.markAdvisory(ctx, ghsa); err != nil {
+			return a.fail("run start", err)
+		}
 	}
 	dir, err := a.Tracker.Dir(ctx, id)
 	if err != nil {
@@ -153,6 +162,11 @@ func (a *App) runPhase(ctx context.Context, args []string) int {
 	st, err := a.Tracker.State(ctx, "")
 	if err != nil && !a.TriageOff {
 		return a.fail("run phase", err)
+	}
+	if err == nil {
+		if code := a.advisoryPhase(ctx, st, p); code != 0 {
+			return code
+		}
 	}
 	if !a.TriageOff {
 		if reason := run.PhaseRefusal(st, p); reason != "" {
@@ -212,6 +226,9 @@ func (a *App) runEvent(ctx context.Context, args []string) int {
 		if err := validateLimitsJSON(e.Note); err != nil {
 			return a.usageErr("run event --kind limits: " + err.Error() + " (build it with `loops budget parse`)")
 		}
+	}
+	if code := a.advisoryEvent(ctx, e.Kind); code != 0 {
+		return code
 	}
 	if *ok != "" {
 		b, err := strconv.ParseBool(*ok)
@@ -322,10 +339,14 @@ func (a *App) runVerdict(ctx context.Context, args []string) int {
 	default:
 		return a.usageErr(fmt.Sprintf("run verdict: unknown status %q (want APPROVE, CHANGES, VERIFIED or FAILED)", *status))
 	}
-	p, err := a.currentPhase(ctx)
+	cur, err := a.Tracker.State(ctx, "")
 	if err != nil {
 		return a.fail("run verdict", err)
 	}
+	if code := a.advisoryVerdict(ctx, cur, *name, st); code != 0 {
+		return code
+	}
+	p := cur.Phase
 	e := run.Event{Kind: run.KindVerdict, Name: *name, Status: st, Round: *round, Ref: *ref, Agent: *agent, Role: *role, Phase: p}
 	if err := a.Tracker.Record(ctx, e); err != nil {
 		return a.fail("run verdict", err)
@@ -393,14 +414,25 @@ func (a *App) runEnd(ctx context.Context, args []string) int {
 
 // endGate refuses `run end --outcome done` while run.EndReason holds
 // (WORKFLOW §6): exit 1, a note event, nothing cleaned or ended. abandoned
-// and failed always end; LOOPS_GATE=off (the user's escape hatch) skips it.
+// and failed always end; LOOPS_GATE=off (the user's escape hatch) skips it,
+// but never the advisory checks (ADVISORY §17), which come first.
 func (a *App) endGate(ctx context.Context, outcome string) int {
-	if outcome != run.OutcomeDone || strings.EqualFold(a.env("LOOPS_GATE"), "off") {
+	if outcome != run.OutcomeDone {
 		return 0
 	}
+	off := strings.EqualFold(a.env("LOOPS_GATE"), "off")
 	st, err := a.Tracker.State(ctx, "")
 	if err != nil {
+		if off {
+			return 0
+		}
 		return a.fail("run end", err)
+	}
+	if code := a.advisoryEnd(ctx, st); code != 0 {
+		return code
+	}
+	if off {
+		return 0
 	}
 	reason := run.EndReason(st)
 	if reason == "" {

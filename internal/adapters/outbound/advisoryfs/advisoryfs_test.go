@@ -122,6 +122,25 @@ func TestAddFindingIdempotent(t *testing.T) {
 	}
 }
 
+// The human may have opened the file and changed the spacing of a heading.
+func TestAddFindingKnowsAHeadingWhoseSpacingChanged(t *testing.T) {
+	f := New(t.TempDir())
+	p, err := f.AddFinding(id, "Third thing", "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := "##  Third\tthing \r\n\none\n"
+	if err := os.WriteFile(p, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.AddFinding(id, "Third thing", "again"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != edited {
+		t.Fatalf("added twice:\n%s", b)
+	}
+}
+
 func TestLaneOut(t *testing.T) {
 	wt := t.TempDir()
 	f := New(t.TempDir())
@@ -204,6 +223,67 @@ func TestSymlinksInTheClone(t *testing.T) {
 			}
 			untouched(t, dir, file)
 		})
+	}
+}
+
+// The review note goes beside the ticket, as private as it and by the same
+// care for links.
+func TestPutReview(t *testing.T) {
+	f := New(t.TempDir())
+	wt := filepath.Join(t.TempDir(), "wt")
+	os.MkdirAll(wt, 0o755)
+	if err := f.PutTicket(wt, "ticket"); err != nil {
+		t.Fatal(err)
+	}
+	at := filepath.Join(wt, ".loops", "advisory")
+	for _, body := range []string{"one", "two"} {
+		if err := f.PutReview(wt, body); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(at, "review.md")); string(b) != body {
+			t.Errorf("review.md = %q, %v", b, err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(at, "ticket.md")); string(b) != "ticket" {
+		t.Errorf("ticket.md = %q", b)
+	}
+	if m := perm(t, filepath.Join(at, "review.md")); m != 0o600 {
+		t.Errorf("review.md mode %o, want 600", m)
+	}
+	alone := filepath.Join(t.TempDir(), "alone")
+	os.MkdirAll(alone, 0o755)
+	if err := f.PutReview(alone, "x"); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{alone, filepath.Join(alone, ".loops"), filepath.Join(alone, ".loops", "advisory")} {
+		if m := perm(t, d); m != 0o700 {
+			t.Errorf("dir %s mode %o, want 700", d, m)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(alone, ".loops", ".gitignore")); !strings.Contains(string(b), "*") {
+		t.Error("the clone's .loops has no .gitignore")
+	}
+	file := filepath.Join(t.TempDir(), "f")
+	os.WriteFile(file, nil, 0o600)
+	if err := f.PutReview(file, "x"); err == nil {
+		t.Error("a note into a file path")
+	}
+	for _, part := range []string{".loops", ".loops/advisory", ".loops/advisory/review.md"} {
+		dir, target := outside(t)
+		wt := t.TempDir()
+		p := filepath.Join(wt, filepath.FromSlash(part))
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		to := dir
+		if strings.HasSuffix(part, ".md") {
+			to = target
+		}
+		if err := os.Symlink(to, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.PutReview(wt, "x"); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+			t.Errorf("through a link at %s: %v", part, err)
+		}
+		untouched(t, dir, target)
 	}
 }
 

@@ -101,7 +101,17 @@ func git(ctx context.Context, dir string, args ...string) error {
 }
 
 // copyTree copies the regular files and directories of src into dst.
-func copyTree(src, dst string) error {
+func copyTree(src, dst string) error { return copyTreeExcept(src, dst) }
+
+// copyTreeExcept is copyTree without the top-level entries named in skip.
+// Links and other special files are not copied.
+func copyTreeExcept(src, dst string, skip ...string) error {
+	return copyTreeFilter(src, dst, func(rel string, _ fs.DirEntry) bool { return contains(skip, rel) })
+}
+
+// copyTreeFilter is copyTree without the entries skip names (a skipped
+// directory is not entered).
+func copyTreeFilter(src, dst string, skip func(rel string, d fs.DirEntry) bool) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -109,6 +119,12 @@ func copyTree(src, dst string) error {
 		rel, err := filepath.Rel(src, p)
 		if err != nil {
 			return err
+		}
+		if rel != "." && skip(rel, d) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {

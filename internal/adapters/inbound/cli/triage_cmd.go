@@ -20,6 +20,7 @@ type triageFlags struct {
 	files, langs                      int
 	unclear, full, recheck            bool
 	clarifyResearch, short            bool
+	advisory, review                  bool
 }
 
 // triage implements `loops run triage`.
@@ -35,6 +36,8 @@ func (l leadCmd) triage(ctx context.Context, args []string) int {
 	fs.BoolVar(&f.short, "short", false, "the user chose short mode: a small task skips every step; loops gate, the branch and the PR still run")
 	fs.BoolVar(&f.full, "full", false, "skip nothing (also config \"triage\": \"off\")")
 	fs.BoolVar(&f.recheck, "recheck", false, "after implement: re-triage with the real diff; only adds steps back")
+	fs.BoolVar(&f.advisory, "advisory", false, "an advisory run: keeps code research, the planner, plan review, QA, security, the attack and the product proof, and refuses --short (set by the binary in a lane and in a clone of a private fork)")
+	fs.BoolVar(&f.review, "review", false, "with --advisory: a review run, which only reports on the reporter's pull request")
 	fs.StringVar(&f.keep, "keep", "", "steps to run although the tier skips them")
 	fs.StringVar(&f.skip, "skip", "", "steps to skip although the tier runs them")
 	fs.StringVar(&f.reason, "reason", "", "why, required with --keep or --skip (recorded as a decision)")
@@ -43,12 +46,18 @@ func (l leadCmd) triage(ctx context.Context, args []string) int {
 		return 2
 	}
 	if len(pos) > 0 {
-		return l.a.usageErr("usage: loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--clarify-research] [--short] [--keep s,…] [--skip s,…] [--reason r] | --recheck --files N | --full")
+		return l.a.usageErr("usage: loops run triage --kind K --files N [--langs N] [--touches a,b] [--unclear] [--clarify-research] [--short] [--advisory [--review]] [--keep s,…] [--skip s,…] [--reason r] | --recheck --files N | --full")
 	}
 	st, err := l.a.Tracker.State(ctx, "")
 	if err != nil {
 		return l.a.fail("run triage", err)
 	}
+	sig, code := l.a.signalOrRefuse(ctx, "run triage", st)
+	if code != 0 {
+		return code
+	}
+	f.advisory = f.advisory || sig.Advisory
+	f.review = f.review || st.Review
 	var rc rulesCheck
 	if !f.full && !f.recheck && !l.a.TriageOff {
 		rc = l.a.checkRules()
@@ -69,6 +78,9 @@ func (l leadCmd) triage(ctx context.Context, args []string) int {
 	if overrides && strings.TrimSpace(f.reason) == "" {
 		return l.a.usageErr("run triage: --keep and --skip need --reason")
 	}
+	if err := run.KeepAdvisory(st, t.Signals, skip, f.short); err != nil {
+		return l.a.usageErr("run triage: " + err.Error())
+	}
 	t = run.Adjust(t, keep, skip)
 	note, _ := json.Marshal(t)
 	if err := l.a.Tracker.Record(ctx, run.Event{Kind: run.KindTriage, Name: string(t.Tier), Note: string(note)}); err != nil {
@@ -82,6 +94,7 @@ func (l leadCmd) triage(ctx context.Context, args []string) int {
 	}
 	printTriage(l.a, t)
 	l.printShort(t)
+	printAdvisoryTriage(l.a, t)
 	st.Triage = t
 	l.applyRules(ctx, rc, st)
 	return 0
@@ -94,8 +107,8 @@ func (l leadCmd) decideTriage(st run.State, f triageFlags, rulesCached bool) (ru
 	if err != nil {
 		return run.Triage{}, err.Error()
 	}
-	short := f.short || l.a.Short == "always"
-	sig := run.Signals{Files: f.files, Langs: f.langs, Touches: touches, Unclear: f.unclear, ClarifyResearch: f.clarifyResearch, RulesCached: rulesCached, Short: short}
+	short := (f.short || l.a.Short == "always") && !f.advisory
+	sig := run.Signals{Files: f.files, Langs: f.langs, Touches: touches, Unclear: f.unclear, ClarifyResearch: f.clarifyResearch, RulesCached: rulesCached, Short: short, Advisory: f.advisory, Review: f.review}
 	if f.kind != "" {
 		if sig.Kind, err = run.ParseTaskKind(f.kind); err != nil {
 			return run.Triage{}, err.Error()

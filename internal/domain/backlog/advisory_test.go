@@ -64,6 +64,34 @@ func TestParseGHSA(t *testing.T) {
 	}
 }
 
+// The long s and the Kelvin sign fold to "s" and "k" but are no letters of an
+// id: wherever they stand the id is refused, never cut by its bytes.
+func TestParseGHSARefusesLettersThatOnlyFoldToASCII(t *testing.T) {
+	const id = "GHSA-abcd-1234-wxyz"
+	for i := range id {
+		for _, r := range []string{"\u017f", "\u212a"} {
+			in := id[:i] + r + id[i+1:]
+			if got, err := ParseGHSA(in); err == nil {
+				t.Errorf("ParseGHSA(%q) = %q", in, got)
+			}
+			if got, ok := CanonicalGHSA(in); ok || got != "" {
+				t.Errorf("CanonicalGHSA(%q) = %q, %v", in, got, ok)
+			}
+		}
+	}
+}
+
+func TestCanonicalGHSA(t *testing.T) {
+	if got, ok := CanonicalGHSA("gHsA-ABcd-12X4-wxYZ"); !ok || got != "GHSA-abcd-12x4-wxyz" {
+		t.Fatalf("%q %v", got, ok)
+	}
+	for _, in := range []string{"", " GHSA-abcd-1234-wxyz", "GHSA-abcd-1234-wxyz ", "GHSA-abcd-1234-wxyz\n", "xGHSA-abcd-1234-wxyz"} {
+		if got, ok := CanonicalGHSA(in); ok || got != "" {
+			t.Errorf("CanonicalGHSA(%q) = %q, %v: only ParseGHSA trims", in, got, ok)
+		}
+	}
+}
+
 func TestAdvisoryRef(t *testing.T) {
 	if AdvisoryRef(7) != "adv-7" {
 		t.Fatal(AdvisoryRef(7))

@@ -54,6 +54,22 @@ type Report struct {
 type AdvisoryItem struct {
 	Reports []Report    `json:"reports,omitempty"` // the canonical first, then its riders
 	Pub     Publication `json:"publication,omitzero"`
+	// Ruling is what the maintainer said when queueing it again: the next
+	// lane's ticket holds it.
+	Ruling string `json:"ruling,omitempty"`
+	// Accepted are the residual rows the human accepted.
+	Accepted []Acceptance `json:"accepted,omitempty"`
+	// Review are the reporter's pull requests of a review lane, saved before
+	// its agent runs: the lane then publishes nothing.
+	Review []ReviewPull `json:"review,omitempty"`
+	// HandedHead is the commit the lane had when it was handed over, the only
+	// one an acceptance can publish.
+	HandedHead string `json:"handed_head,omitempty"`
+	// HandedMap and HandedPRBody are the sha256 of the surface.md and the pr.md
+	// the human was shown at that hand-over. Git ignores both files, so
+	// HandedHead says nothing about them.
+	HandedMap    string `json:"handed_map,omitempty"`
+	HandedPRBody string `json:"handed_pr_body,omitempty"`
 }
 
 // Stage is the remote write a publication was about to make when the state
@@ -109,6 +125,9 @@ type AdvisorySettings struct {
 	Only       []string `json:"only,omitempty"`       // GHSA ids; empty = all
 	Skip       []string `json:"skip,omitempty"`       // GHSA ids
 	TriageDir  string   `json:"triage_dir,omitempty"` // holds verify/<GHSA>.md
+	// RunReporterCode lets a review lane run the code of a reporter's pull
+	// request.
+	RunReporterCode bool `json:"run_reporter_code,omitempty"`
 }
 
 // Commit is one commit of a lane's branch.

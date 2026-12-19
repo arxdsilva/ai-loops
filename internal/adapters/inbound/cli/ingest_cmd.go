@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/arxdsilva/ai-loops/internal/domain/qafile"
@@ -52,7 +53,17 @@ func (a *App) runIngest(ctx context.Context, args []string) int {
 		fmt.Fprintf(a.Err, "loops run ingest: %v\n", err)
 		return 1
 	}
-	doc, err := qafile.Parse(pos[0], string(body))
+	advisory := false
+	if b := filepath.Base(pos[0]); strings.HasPrefix(b, "attack.") || strings.HasPrefix(b, "qa-attack.") {
+		if evs, err := a.Tracker.Events(ctx, ""); err == nil {
+			sig, code := a.signalOrRefuse(ctx, "run ingest", run.Fold(evs))
+			if code != 0 {
+				return code
+			}
+			advisory = sig.Advisory
+		}
+	}
+	doc, err := qafile.ParseFor(pos[0], string(body), advisory)
 	if err != nil {
 		return a.usageErr("run ingest: " + err.Error())
 	}
@@ -61,6 +72,13 @@ func (a *App) runIngest(ctx context.Context, args []string) int {
 		return a.fail("run ingest", err)
 	}
 	st := run.Fold(events)
+	mapSHA := ""
+	if doc.Kind == qafile.KindAttack {
+		var code int
+		if mapSHA, code = a.attackBasis(ctx, doc, events); code != 0 {
+			return code
+		}
+	}
 	plan := doc.Plan()
 	ref := "qa/" + doc.Base
 	plan.Verdicts = append(plan.Verdicts, supersede(doc, plan, st)...)
@@ -96,6 +114,9 @@ func (a *App) runIngest(ctx context.Context, args []string) int {
 			continue
 		}
 		e := run.Event{Kind: run.KindVerdict, Name: v.Name, Status: v.Status, Round: doc.Round, Ref: ref, Role: v.Role, Phase: st.Phase}
+		if doc.Kind == qafile.KindAttack && v.Name == "attack" {
+			e.Note = "map:" + mapSHA
+		}
 		if err := a.Tracker.Record(ctx, e); err != nil {
 			return a.fail("run ingest", err)
 		}
@@ -119,6 +140,10 @@ func (a *App) runIngest(ctx context.Context, args []string) int {
 		fmt.Fprintln(a.Out, string(b))
 		return 0
 	}
+	if doc.Kind == qafile.KindAttack {
+		fmt.Fprintln(a.Out, attackLine(doc, ref))
+		return 0
+	}
 	fmt.Fprintln(a.Out, res.line())
 	return 0
 }
@@ -127,7 +152,7 @@ func (a *App) runIngest(ctx context.Context, args []string) int {
 // quality: or security: findings an earlier round left open, so the run does
 // not keep a failure the pass no longer reports.
 func supersede(doc qafile.Doc, plan qafile.Plan, st run.State) []qafile.Verdict {
-	if doc.Kind == qafile.KindLane || doc.Verdict != run.StatusVerified {
+	if doc.Kind == qafile.KindLane || doc.Kind == qafile.KindAttack || doc.Verdict != run.StatusVerified {
 		return nil
 	}
 	role := qafile.RoleQuality

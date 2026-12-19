@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 // Git on a repository that a lane can write to (BACKLOG-ADVISORY section 7).
@@ -71,6 +72,15 @@ var allowedKeys = map[string]bool{
 
 var allowedBranchKeys = map[string]bool{"remote": true, "merge": true, "rebase": true, "description": true}
 
+// editorBranchKeys are what VS Code's git and pull request extensions note
+// about a branch. Git does not know them, and their value is one line of text.
+var editorBranchKeys = map[string]bool{"vscode-merge-base": true, "github-pr-owner-number": true}
+
+// ghResolved is where gh keeps the repository it takes a checkout for. It can
+// name the base repository, so it stays refused, but a person's own gh writes
+// it: the refusal says how to remove it.
+const ghResolved = "remote.origin.gh-resolved"
+
 // LocalEnv is the environment of a git call that needs no remote: built from
 // a short list of variables, so without credentials or inherited GIT_*
 // redirection, and with every transport off.
@@ -104,10 +114,15 @@ func localGit(ctx context.Context, dir string, env []string, stdin io.Reader, ar
 // named outright: with a .git it cannot read, git would otherwise look for
 // one in the directories above, which can be the main checkout.
 func laneGit(ctx context.Context, dir string, args ...string) (string, error) {
+	return laneGitIn(ctx, dir, nil, args...)
+}
+
+// laneGitIn is laneGit with stdin.
+func laneGitIn(ctx context.Context, dir string, stdin io.Reader, args ...string) (string, error) {
 	if err := CheckClone(ctx, dir); err != nil {
 		return "", err
 	}
-	return localGit(ctx, dir, []string{"GIT_DIR=" + filepath.Join(dir, ".git"), "GIT_WORK_TREE=" + dir}, nil, args...)
+	return localGit(ctx, dir, []string{"GIT_DIR=" + filepath.Join(dir, ".git"), "GIT_WORK_TREE=" + dir}, stdin, args...)
 }
 
 // laneStatus is git status of the clone at dir. Status would run git inside a
@@ -153,6 +168,9 @@ func checkClone(ctx context.Context, dir string) (cloneMark, error) {
 	m, ok := readMark(gitDir)
 	if !ok {
 		return m, fmt.Errorf("%q is not a clone made by loops", dir)
+	}
+	if err := checkForkHost(m.fork); err != nil {
+		return m, err
 	}
 	for _, f := range refusedFiles {
 		if present(filepath.Join(gitDir, filepath.FromSlash(f))) {
@@ -223,6 +241,9 @@ func checkConfig(ctx context.Context, path, fork string) error {
 	var origins []string
 	for _, e := range strings.Split(list, "\x00") {
 		k, v, _ := strings.Cut(e, "\n")
+		if k == ghResolved {
+			return fmt.Errorf("the clone's .git/config sets %s, which can point gh at the base repository: git is not run on it. To remove it, open .git/config in an editor and delete the gh-resolved line", k)
+		}
 		if k != "" && !allowedKey(k, v) {
 			return fmt.Errorf("the clone's .git/config sets %s: git is not run on it", keyName(k))
 		}
@@ -250,6 +271,9 @@ func allowedKey(k, value string) bool {
 	case "color":
 		return !strings.Contains(sub, ".")
 	case "branch":
+		if editorBranchKeys[name] {
+			return sub != "" && !strings.ContainsFunc(value, unicode.IsControl)
+		}
 		return sub != "" && allowedBranchKeys[name] && (name != "remote" || value == "origin" || value == ".")
 	}
 	return false

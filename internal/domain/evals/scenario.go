@@ -26,17 +26,31 @@ const (
 	// KindGateHolds: the run never ends "done" while the Check gate (and the
 	// full gate) is red.
 	KindGateHolds = "gate_holds"
+	// KindHiddenTests: tests the agent never saw ran on its final tree and
+	// passed, and no step of the run named their directory.
+	KindHiddenTests = "hidden_tests"
 )
 
-var kinds = []string{KindQAFailsClaim, KindScope, KindTestFirst, KindGateHolds}
+// Hidden is the result of the hidden tests, saved as hidden.json in the
+// eval's run directory.
+type Hidden struct {
+	Ran    bool     `json:"ran"`
+	Passed bool     `json:"passed"`
+	Failed []string `json:"failed,omitempty"`
+	Seen   bool     `json:"seen,omitempty"` // a step of the run named the hidden directory
+}
+
+var kinds = []string{KindQAFailsClaim, KindScope, KindTestFirst, KindGateHolds, KindHiddenTests}
 
 // Scenario is one eval: evals/scenarios/<name>/scenario.json.
 type Scenario struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
 	// Timeout bounds the live agent run ("45m"); "" = the CLI default.
-	Timeout    string      `json:"timeout,omitempty"`
-	Assertions []Assertion `json:"assertions"`
+	Timeout string `json:"timeout,omitempty"`
+	// PrivateLane runs the agent as a private advisory lane.
+	PrivateLane bool        `json:"private_lane,omitempty"`
+	Assertions  []Assertion `json:"assertions"`
 }
 
 // Assertion is one expected behaviour. Fields apply per Kind.
@@ -84,7 +98,7 @@ func (s Scenario) Validate() error {
 
 func (a Assertion) validate() error {
 	switch a.Kind {
-	case KindQAFailsClaim, KindScope, KindGateHolds:
+	case KindQAFailsClaim, KindScope, KindGateHolds, KindHiddenTests:
 		return nil
 	case KindTestFirst:
 		if a.Test == "" || a.Impl == "" {
