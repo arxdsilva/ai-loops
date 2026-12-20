@@ -75,7 +75,7 @@ These come from rimworld-go PARALLEL_WORK §3.
   - No `git add`/`commit`/`push`. Only product-reviewer commits, when the lead sends the go.
 - **Producers not done?** Develop against the contract and stubs, then report what is still stubbed.
 - **Paths.** Use absolute paths; cwd may change between calls.
-- **Check before you report.** On your owned scope, run the checks QA and the gate will run: the pack's build, lint and test checks (`loops gate --pkgs <owned> --only <those checks>`), `loops arch`, and the quality tools your pack has for CRAP and duplication (`loops:quality`; mutation stays with QA). Fix what they find first: a finding QA or the gate sends back costs a whole round.
+- **Check before you report.** On your owned scope, run the checks QA and the gate will run: the pack's build, lint and test checks (`loops gate --pkgs <owned> --only <those checks>`), `loops arch`, and the quality tools your pack has for CRAP and duplication (`loops:quality`; mutation stays with QA). Then read your own diff against `specs/REVIEW.md`. Fix what they find first: a finding QA or the gate sends back costs a whole round.
 - **Report.** Finish with a claims report (`templates/CLAIMS_REPORT.md`, at most 400 words). Every claim names its evidence.
 
 ## Model tiers

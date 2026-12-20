@@ -23,6 +23,8 @@ Read only the acceptance criteria, the diff, the affected package `AGENTS.md`, t
 10. documentation: package `AGENTS.md` for changed contracts
 11. observability: errors explicit, logs and metrics where operators need them
 
+Then go through `specs/REVIEW.md`: the checks that reviewers of finished PRs raised, and how each finding ends (§3).
+
 ## Reject
 
 - an unrelated broad refactor;

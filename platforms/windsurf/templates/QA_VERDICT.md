@@ -25,8 +25,13 @@ Written by `qa-verifier` as `qa/<agent-id>.r<N>.md`. Verify every claim independ
 - Unexplained compiler or lint suppressions: <file:line, or "none">
 - Red first recorded in the report: <yes | missing for: <tests>>
 
-## Unclaimed problems
-- <file:line - problem, or "none">
+## Review checks (specs/REVIEW.md)
+- Applied: <R<n>: evidence (command, test or file:line); one line per check that applies>
+- Not applicable: <R<n>, R<n>>
+- Failed: <claim ids above, or "none">
+
+## Unclaimed problems (REVIEW §3: one in this diff is a FAILED claim above, not a line here)
+- <file:line - problem - follow-up | refuted: evidence; or "none">
 
 ## Gate results
 - `loops gate --pkgs <owned> --only <the pack's build, lint and test checks>` (Go: `build,vet,test`): <pass/fail>

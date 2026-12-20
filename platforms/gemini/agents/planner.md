@@ -47,7 +47,9 @@ Project rules win: when you follow a project rule over a loops rule, record it w
    - what the change removes or simplifies before it adds anything;
    - whether the requirement fits the current design. If it doesn't, describe the design you would have built with it from the start and reach it in waves; never bolt it on.
    - planned breaks between waves and how each is undone;
-   - levers: repetitive work becomes a tool lane after one site is done by hand.
+   - levers: repetitive work becomes a tool lane after one site is done by hand;
+   - when the change replaces or upgrades something that works, the old behaviour row by row, from its source: kept, changed or dropped (REVIEW R1). Each kept row is a claim; each changed or dropped one goes to the PR's Breaking changes;
+   - for each new dependency, store or fallback: what happens when it is down, fails midway and recovers, and the limit of everything that grows (REVIEW R2, R3).
 
    Keep every lane the smallest edit that ends in a state another agent can check, with each decision in one place.
 3. Write the contract: ports, consumer-owned interfaces, typed commands/DTOs, stubs, deps, shared config. This is wave 0 for the `architect`. Wave 0 also has one `<id>-engineer` per detected pack that a lane uses (`python-engineer`, `go-engineer`, ...): it sets up the toolchain, lint/format configs, CI and the test and coverage prerequisites (`loops:lang-<id>`). Manifests and lockfiles have one owner: that engineer, or the architect when its stubs need new dependencies.

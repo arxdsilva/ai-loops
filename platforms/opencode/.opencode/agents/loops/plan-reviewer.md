@@ -42,6 +42,8 @@ Project rules win: when you follow a project rule over a loops rule, record it w
    - a planned break with no undo;
    - a lane whose end state no other agent can check.
 
+   Also blocking (`specs/REVIEW.md` R1-R3): the change replaces or upgrades something that works and the plan has no list of what the old one did, with each row kept, changed or dropped; a new dependency, store or fallback with no stated behaviour when it is down, fails midway and recovers; a new map, cache or queue with no limit.
+
    Missing subtraction, or repetitive work with no lever, is non-blocking unless it makes a lane unverifiable.
 3e. Advisory run (`specs/ADVISORY.md §4, §5, §11`): each is blocking.
    - `surface.md` has no `history` pass, or its passes are a restatement of the report's text rather than searches from the guarantee and root cause (each pass names what it searched that the report does not mention);

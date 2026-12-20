@@ -13,10 +13,13 @@ Scope: <changed source files, or the `--changed` set> | Base: <ref>
 - mutator: <ran | not installed | n/a> - `<command>` -> exit <n>, killed <k> / survived <s> / uncovered <u>
 - native (<pack>): <tool and command | none: review only>
 
+## Review read (specs/REVIEW.md, whole diff)
+- <R1, R8, R10, R11: evidence, or n/a>; unclaimed problems in the QA files: <all ended | Q ids>
+
 ## Findings
 ### Q1: <metric> <value> - <lane id>
 - Where: <file:line> in <function>
-- Metric: <CRAP 14.2 (CC 6, coverage 40%) | duplicate of <file:line> at 0.91 | survived mutant `<from> -> <to>` | uncovered | dead code>
+- Metric: <CRAP 14.2 (CC 6, coverage 40%) | duplicate of <file:line> at 0.91 | survived mutant `<from> -> <to>` | uncovered | dead code | REVIEW R<n>: what is wrong>
 - Fix direction: <split / test the branch at file:line / merge into <place> / assert <result> / delete>
 - Output (<=20 lines, optional):
   ```

@@ -199,3 +199,29 @@ func TestParseForReadsAnAttackNameAsALaneOutsideAdvisoryRuns(t *testing.T) {
 }
 
 const attackOK = "# Attack r1\n\nAgent: qa-attack | Role: bypass-tester | Round: 1\nRan against: read only: no service\n\n## Own search\n- guarantee: grep of readers: three\n\n## Attempts\n- list endpoint: read by code\n\n## Findings\nNone.\n\nVerdict: VERIFIED\n"
+
+// A failed review check (specs/REVIEW.md §1) is an ordinary claim or quality
+// finding, and the templates' review sections add no item of their own.
+func TestParseReviewChecks(t *testing.T) {
+	lane := "## Claims\n### C1: TTL is applied - VERIFIED\n" +
+		"### C2: REVIEW R4 a zero TTL is accepted - FAILED\n- Location: store.go:9\n\n" +
+		"## Review checks (specs/REVIEW.md)\n- Applied: R4: store.go:9\n- Applied: R7: TestTTL\n- Not applicable: R1, R10\n- Failed: C2\n\n" +
+		"## Unclaimed problems\n- old.go:3 - unused flag - follow-up\n\nVerdict: FAILED\n"
+	d, err := Parse("W1-cache.r1.md", lane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Items) != 2 || d.Items[0].Status != "VERIFIED" || d.Items[1].ID != "C2" || d.Items[1].Status != "FAILED" || d.Verdict != "FAILED" {
+		t.Errorf("lane file: %+v", d)
+	}
+
+	quality := "## Review read (specs/REVIEW.md, whole diff)\n- R8: ran twice; unclaimed problems in the QA files: Q1\n\n" +
+		"## Findings\n### Q1: REVIEW R8 shared row written - W1-cache\n- Where: crud_test.go:38\n\nVerdict: FAILED\n"
+	d, err = Parse("quality.r1.md", quality)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Items) != 1 || d.Items[0].ID != "Q1" || d.Items[0].Lane != "W1-cache" || d.Items[0].Status != "FAILED" {
+		t.Errorf("quality file: %+v", d)
+	}
+}

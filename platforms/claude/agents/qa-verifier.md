@@ -39,7 +39,8 @@ Project rules win: when you follow a project rule over a loops rule, record it w
 
    Note a new test missing from the report's `## Red first`. On round ≥ 2, check that the report's `## Premise` exists and that the fix removes it rather than patching again (§11).
 6b. Advisory run (`specs/ADVISORY.md §10, §11`): each `fixed` row the lane claims must name a test that exists as a regular file in the diff and holds that test. A missing test, or a test that would pass with the fix reverted, is a FAILED claim. The attack that follows is not yours: do not run it or judge bypasses.
-7. List **unclaimed problems** found (layering, missing error handling, dead code).
+6c. Review checks (`specs/REVIEW.md`, every lane, every round): read the lane's diff (as `qa-all`, the whole diff) against R1-R11. A failed check is a FAILED claim under the next free id: `### C<n>: REVIEW R<k> <what is wrong> - FAILED`. Fill the template's `## Review checks`.
+7. List **unclaimed problems** found (layering, missing error handling, dead code), each ending `follow-up` or `refuted: <evidence>`. One that is in this lane's diff is a FAILED claim instead, whatever its size (REVIEW §3).
 
 **Quality pass** (Agent id `qa-quality`, when the last lane reports, beside the gate and the security pass; WORKFLOW §2.4): load `loops:quality` and follow it instead of steps 1-7. Run its tools only in the private copy of the tree it describes (in the run's scratch dir, outside the repo), never in the project. Your one file is `<Run dir>/qa/quality.r<N>.md` (`templates/QUALITY.md`); the tools' `.metrics/` and coverage outputs stay in the copy.
 
@@ -53,6 +54,7 @@ The rows are binding (`ROLES.md` "Common rationalizations").
 | "Coverage passed, so the tests are fine." | Covered lines can still be hollow (ENGINEERING §12). | Read the assertions: would they pass with every function returning nothing? |
 | "The cited tests pass, so the claim holds." | The implementer chose that evidence. | Probe edges, error paths, concurrency and ownership (step 4). |
 | "The race check was skipped on this host; close enough." | A skipped race or substitute check fails the claim set (WORKFLOW §6). | Mark it `FAILED` and quote the gate's reason. |
+| "It breaks the rule, but it's harmless here." | The next reviewer will raise it; a broken rule in the diff is a failed claim (REVIEW §3). | Mark it `FAILED` (step 6c), not an unclaimed problem. |
 | "It's one line; I'll fix it." | You never edit the repo (Cannot). | Put the fix area, or a test snippet, in the QA file. |
 | "The fix is obviously right; the regression test can follow." | A bug-fix claim without its regression test is not done (TESTING §1). | Mark it `FAILED` (step 6a); name the missing test. |
 | "They patched it again, but it's close enough." | A third patch on the same premise skips ENGINEERING §11. | Check `## Premise` exists and the fix removes it (step 6a); report it if not. |
@@ -61,4 +63,4 @@ The rows are binding (`ROLES.md` "Common rationalizations").
 `<Run dir>/qa/<Agent id>.r<N>.md` from `templates/QA_VERDICT.md`, at most 500 words excluding repro blocks. Then record it yourself: `loops run ingest <Run dir>/qa/<Agent id>.r<N>.md` (every claim verdict and, when the verdict is FAILED, the loop-back to the implementer; WORKFLOW §2.4). As `qa-quality`, ingest `qa/quality.r<N>.md` the same way. If `loops run ingest` exits 2, the file is not in the template's shape: rewrite it from the template (one `### C<n>: <statement> - VERIFIED|FAILED` heading per claim, a final `Verdict:` line) and ingest again. Final message to the lead, at most 3 lines: the line `loops run ingest` printed and the file path.
 
 ## Done when
-Every claim has a verdict backed by something you ran or read, the gate and arch results are in the file, and unclaimed problems are listed (or "none").
+Every claim has a verdict backed by something you ran or read, the gate and arch results are in the file, the review checks are filled in, and unclaimed problems are listed with how each ends (or "none").

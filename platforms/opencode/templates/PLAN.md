@@ -13,6 +13,8 @@ Surface (advisory runs only, else delete): `surface.md`: <n> rows by state, <m> 
 - Data shape: <types, states and transitions this change adds or alters; how illegal states are made unrepresentable>
 - Subtract first: <what is removed or simplified before anything is added, or "nothing to remove: <why>">
 - Fit: <fits the current design | redesign: the design we would have built with this requirement from the start, and which waves reach it>
+- Replaced behaviour (REVIEW R1): <each thing the old code or library did: kept (claim) | changed | dropped (Breaking changes); or "replaces nothing">
+- Failure and limits (REVIEW R2, R3): <per new dependency, store or fallback: down, midway, recovery; the limit of each thing that grows; or "none added">
 - Planned breaks: <intermediate state between waves (expand/contract, old path kept) and how it is undone | none>
 - Levers: <repetitive work turned into a tool: the site done by hand, the lane that builds the tool, how its output is checked | none>
 

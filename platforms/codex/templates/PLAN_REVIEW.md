@@ -18,6 +18,7 @@ Written by the `plan-reviewer` as `plan-review.r<N>.md`. Blocking findings (B) m
 - [ ] Proof plan covers every AC and its edge cases
 - [ ] Consistency: ordering, idempotency, clock/RNG, migrations considered
 - [ ] Compatibility: API, persisted schema, config, migrations considered
+- [ ] Replaced behaviour is listed row by row; failure, recovery and limits are stated for what the change adds (specs/REVIEW.md R1-R3)
 - [ ] Performance evidence planned for any hot path
 - [ ] Risks and open questions are real and owned
 - [ ] Advisory runs only: the surface passes cover the repository (all five angles, the last pass adds none), are searches and not a restatement of the report, and every `fix` row is planned with a named test (`specs/ADVISORY.md §4, §5, §11`)

@@ -61,8 +61,9 @@ Run each tool from the project root through `loops exec`, so it keeps the run's 
    - Later rounds are differential: mutator reruns survivors and changed functions only.
    - Never delete `target/mutator-backup/`. The next run restores from it.
 4. **Native tools** (other packs): run the configured goal scoped to the changed classes or modules, and read its report the same way.
-5. **Map each finding to its lane** with the plan's `Owns` globs, the same lookup as a gate failure (`skills/work` §4, step 7).
-6. Write `<Run dir>/qa/quality.r<N>.md` from `templates/QUALITY.md`, at most 500 words excluding output excerpts of up to 20 lines. Each finding is `Q<n>` with these fields:
+5. **Read the whole diff once** against `specs/REVIEW.md`, for what no single lane's verifier sees: R1 (replaced behaviour), R8 (tests that share data across lanes), R10 (clean checkout) and R11 (docs against the final code). Test, config and docs files are in scope for this step. A failed check is a finding with the metric `REVIEW R<n>`. Then read each QA file's `## Unclaimed problems`: a line in the run's diff, or one that does not end `follow-up` or `refuted`, is a finding too (REVIEW §3).
+6. **Map each finding to its lane** with the plan's `Owns` globs, the same lookup as a gate failure (`skills/work` §4, step 7).
+7. Write `<Run dir>/qa/quality.r<N>.md` from `templates/QUALITY.md`, at most 500 words excluding output excerpts of up to 20 lines. Each finding is `Q<n>` with these fields:
    - `file:line`;
    - the function;
    - the lane;
@@ -73,7 +74,7 @@ Run each tool from the project root through `loops exec`, so it keeps the run's 
 
 ## Verdict
 
-- `VERIFIED` when there are no findings. It is also `VERIFIED` when no tool could run; the file then says so, and the reflection notes it.
+- `VERIFIED` when there are no findings. When no tool could run, the file says so and the reflection notes it; the review read (step 5) still decides the verdict.
 - Otherwise `FAILED`. Record it yourself: `loops run ingest <Run dir>/qa/quality.r<N>.md` records each `quality:Q<n>` verdict and one `loopback --from qa-quality --to <id>` per lane (or the `quality` VERIFIED verdict); the lead sends each lane its findings.
 - After the fixes, the same verifier re-runs the pass (round N+1).
 - The loop limits of WORKFLOW §4 apply, and so does ENGINEERING §11 when a finding survives two rounds.

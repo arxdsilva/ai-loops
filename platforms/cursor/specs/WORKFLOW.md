@@ -143,6 +143,8 @@ Flags on `/loops:work`:
   - a fix that only guards the symptom, with no reproducing test, fails;
   - a bug-fix claim without a regression test (`specs/TESTING.md §1`) fails;
   - an unexplained compiler or lint suppression fails.
+
+  It reads the diff against the **review checks** (`specs/REVIEW.md`), and a failed check is a failed claim. An unclaimed problem in the run's diff is a failed claim too; any other ends as a follow-up or is refuted with evidence (REVIEW §3).
 - The verifier records its own result: `loops run ingest qa/<agent-id>.r<N>.md` records one `verdict` per claim (`<agent-id>:C<n>`) and, when the file's verdict is FAILED, the `loopback --from qa-verifier --to <agent-id> --round N`. The lead reads only the line it printed.
 - When anything has FAILED:
   1. The loop-back is already recorded (by `loops run ingest`).
@@ -156,6 +158,7 @@ Flags on `/loops:work`:
 - **Quality pass.** One `qa-verifier` with Agent id `qa-quality` runs `skills/quality` on the run's changed code.
   - It measures CRAP, structural duplication and mutation survivors (`specs/ENGINEERING.md §13`) and writes `qa/quality.r<N>.md` (`templates/QUALITY.md`).
   - Each finding names its owning lane. The pass records them itself with `loops run ingest qa/quality.r<N>.md` (`quality:Q<n>` verdicts and one `loopback --from qa-quality --to <agent-id>` per lane), and the lead sends the findings back to that lane like a failed claim, with the same limits (§4). That lane's verifier then re-verifies, and the pass runs again.
+  - It also reads the whole diff once against `specs/REVIEW.md`, for what no single lane's verifier sees. This read needs no tool, so it always runs with the pass.
   - A tool that isn't installed is recorded and never blocks.
 - **Security pass.** Once per QA round, beside the quality pass, one `security-reviewer` runs as Agent id `qa-security` and writes `qa/security.r<N>.md` (`templates/SECURITY.md`, `agents/security-reviewer.md`).
   - It runs `loops gate --security`: each pack's security tools (its `security.checks`; `loops lang show <id>`), for this pass only. A pack with no tools is noted with its reason.
@@ -358,7 +361,7 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 | `plan-review` | plan | the plan is accepted when `loops plan check` is clean; no `plan` verdict is recorded |
 | `architect` | implement | no wave 0; the lane writes the contract it needs, and the gate's build check covers it |
 | `qa-per-lane` | qa | one `qa-verifier` (Agent id `qa-all`) verifies every lane's report |
-| `qa-verify` | qa | no verifier; the gate is the check |
+| `qa-verify` | qa | no verifier; the gate is the check, and the lead reads the diff against `specs/REVIEW.md` before the PR |
 | `qa-quality`, `qa-security` | qa | the pass does not run |
 | `product-proof` | product | no manual run: the lead records `loops run verdict --name AC-<n> --status VERIFIED --ref <test or gate check>`, writes `pr.md` mapping each AC to that evidence, runs `loops report`, then branches, commits, pushes and opens the PR itself, following §2.5 step 6 (in a private advisory lane, commits on the checked-out branch of the lane's clone only and pushes nothing, BACKLOG-ADVISORY §4) |
 | `reflect` | reflect | the lead writes a short `reflection.md` (outcome, triage, decisions, overrides) and posts `overrides.md` as §2.6 step 4 says; no memory pages. A `trivial` run writes no `reflection.md`: the end summary (§2.6) carries the outcome, decisions, overrides and the cleanup line. With the file store, reflect then runs after the PR. A run with any loop-back runs the reflector anyway: a loop-back is a lesson |
@@ -569,7 +572,7 @@ A run is done when every item below holds. (Adapted from the rimworld-go MASTER_
 2. Behaviour is implemented in its owning layer (`specs/ARCHITECTURE.md`), and `loops arch` reports no errors.
 3. Every new or changed module has unit tests, including failure paths; new-code coverage is at least 70% (`loops gate` coverage, `specs/TESTING.md §8.1`); all tests run under the pack's race policy (§6).
 4. Except for the steps triage skipped (§2.8): every claim is verified by QA, the quality pass is `VERIFIED` (`specs/ENGINEERING.md §13`; a tool that isn't installed is noted, not required), the security pass is `VERIFIED` (§2.4), and `loops gate` is green for every detected pack.
-5. Consistency impact is stated (ordering, idempotency, clock and RNG, migrations), with `skills/consistency` followed where it applies.
+5. Consistency impact is stated (ordering, idempotency, clock and RNG, migrations), with `skills/consistency` followed where it applies. No review check (`specs/REVIEW.md`) is failed, and every problem QA noted is fixed, listed as a follow-up or refuted.
 6. Performance is measured (a benchmark before and after) if a hot path changed.
 7. Compatibility is analysed: API, persisted schema, config, migrations, and the manifest and lockfile when dependencies changed (`specs/REPO_PRACTICES.md §3`).
 8. Docs are updated: the package `AGENTS.md` where the contract changed, and an ADR only for a cross-cutting decision.
