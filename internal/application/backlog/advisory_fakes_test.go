@@ -588,6 +588,13 @@ Root cause: the field list is built from the request and never checked
 | S3 | pattern | c.go:7 | sort | safe | the list is a constant |
 
 Exemptions: none - grep for trusted callers
+No rows of kind operation: searched the routes, flags and adapters
+No rows of kind input: searched the routes, flags and adapters
+No rows of kind config: searched the routes, flags and adapters
+No rows of kind role: searched the routes, flags and adapters
+No rows of kind adapter: searched the routes, flags and adapters
+No rows of kind extension: searched the routes, flags and adapters
+No rows of kind output: searched the routes, flags and adapters
 `
 
 // residualMap is laneMap with the given rows left as residuals.

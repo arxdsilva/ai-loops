@@ -55,10 +55,12 @@ Project rules win: when you follow a project rule over a loops rule, record it w
    Also blocking (`specs/REVIEW.md` R1-R3): the change replaces or upgrades something that works and the plan has no list of what the old one did, with each row kept, changed or dropped; a new dependency, store or fallback with no stated behaviour when it is down, fails midway and recovers; a new map, cache or queue with no limit.
 
    Missing subtraction, or repetitive work with no lever, is non-blocking unless it makes a lane unverifiable.
-3e. Advisory run (`specs/ADVISORY.md §4, §5, §11`): each is blocking.
+3e. Advisory run (`specs/ADVISORY.md §4, §5, §11, §19`): each is blocking.
    - `surface.md` has no `history` pass, or its passes are a restatement of the report's text rather than searches from the guarantee and root cause (each pass names what it searched that the report does not mention);
    - a `fix` row is in no lane's Behaviour, or has no named test in its Claims;
-   - a row is marked `fixed` or `safe` without evidence, or the plan covers only the reported path while the map lists more rows.
+   - a row is marked `fixed` or `safe` without evidence, or the plan covers only the reported path while the map lists more rows;
+   - the Design leaves one of F1 to F6 unanswered (`ADVISORY §19`): the check parses the input or resolves a name apart from the code that uses it without the test of F2, something not understood is skipped, a protection switches itself off, or the sink is filtered instead of closed;
+   - the charter or the plan calls something "out of scope", "by design" or "follow-up" that breaks the same guarantee and is not a row (`§11`).
 4. Check claims: each is specific and testable, has named evidence, maps to an AC; every AC has a claim and a proof plan with edge cases.
 5. Check layering (`specs/ARCHITECTURE.md`), consistency (ordering, idempotency, clocks, migrations), compatibility, performance measurement on hot paths.
 6. Check model tiers and waves against `loops:parallel-work`: a model above the role's tier needs a reason in the model column (concurrency, consistency, migration, product judgement), and test or docs lanes that only wait on the contract belong in wave 1 (WORKFLOW §2.3). Spot-check the code facts the plan's correctness hinges on (contract signatures, `Starts at` lines) in one batched call (CONTEXT_DISCIPLINE §16a); do not re-map the code.

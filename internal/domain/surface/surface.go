@@ -61,7 +61,8 @@ type Map struct {
 	Guarantee, RootCause string
 	Passes               []Pass
 	Rows                 []Row
-	NoExemptions         string // how exemptions were searched for, when no row is one
+	NoExemptions         string            // how exemptions were searched for, when no row is one
+	NoRows               map[string]string // how each kind without a row was searched for
 }
 
 // Problem is one reason a map is refused at a stage. Row is "" when it is

@@ -16,6 +16,7 @@ const (
 	kindExemption = "exemption"
 	addedNone     = "none"
 	exemptionForm = "`Exemptions: none - <how they were searched>`"
+	noRowsLabel   = "No rows of kind "
 )
 
 var (
@@ -57,6 +58,7 @@ type parser struct {
 	cur              *table
 	guarantee, cause int // line of the sentence, 0 = not seen
 	exemptions       int
+	noRows           map[string]int // line that accounts for a kind without a row
 	errs             []problem
 }
 
@@ -67,7 +69,9 @@ func Parse(text string) (Map, error) {
 		return Map{}, errors.New("line 1: the file is larger than 1 MiB: shorten the evidence, not the rows")
 	}
 	p := &parser{
+		m:       Map{NoRows: map[string]string{}},
 		ids:     map[string]bool{},
+		noRows:  map[string]int{},
 		passes:  table{name: "Passes", empty: "the table has no pass: search, then record each pass", header: []string{"pass", "angle", "searched", "added"}},
 		surface: table{name: "Surface", empty: "the table has no row: record every place with the guarantee or the root cause", header: []string{"id", "kind", "where", "form", "state", "evidence"}},
 	}
@@ -118,6 +122,8 @@ func (p *parser) line(n int, text string) {
 		p.m.RootCause = p.sentence(n, "Root cause:", text, &p.cause)
 	case strings.HasPrefix(text, "Exemptions:"):
 		p.exemptionsLine(n, text)
+	case strings.HasPrefix(text, noRowsLabel):
+		p.noRowsLine(n, text)
 	case !stray && p.cur != nil && len(splitCells(text)) > 1:
 		p.errf(n, "start the row with `|`, or write a bar in prose as `\\|`")
 	}
@@ -167,6 +173,26 @@ func (p *parser) exemptionsLine(n int, text string) {
 		return
 	}
 	p.m.NoExemptions = strings.TrimSpace(how)
+}
+
+// noRowsLine reads how the places of a kind that has no row were searched for.
+func (p *parser) noRowsLine(n int, text string) {
+	kind, how, _ := strings.Cut(strings.TrimPrefix(text, noRowsLabel), ":")
+	kind, how = strings.TrimSpace(kind), strings.TrimSpace(how)
+	switch {
+	case kind == kindExemption:
+		p.errf(n, "write %s", exemptionForm)
+	case !slices.Contains(kinds, kind):
+		p.errf(n, "unknown kind %q (want %s)", kind, strings.Join(kinds, ", "))
+	case p.noRows[kind] > 0:
+		p.errf(n, "a second `%s%s` line: keep one", noRowsLabel, kind)
+	default:
+		p.noRows[kind] = n
+		p.m.NoRows[kind] = how
+		if isBlank(how) {
+			p.errf(n, "`%s%s:` is blank: say how they were searched", noRowsLabel, kind)
+		}
+	}
 }
 
 func (p *parser) tableLine(n int, text string) {
@@ -317,6 +343,7 @@ func (p *parser) finish() {
 	}
 	if rows {
 		p.checkExemptions()
+		p.checkKinds()
 	}
 }
 
@@ -382,6 +409,23 @@ func (p *parser) checkExemptions() {
 		p.errf(p.exemptions, "the `Exemptions: none` line contradicts the rows: %s is one; remove the line", p.m.Rows[i].ID)
 	case i < 0 && p.exemptions == 0:
 		p.errf(p.surface.heading, "no row is an exemption: add one line %s", exemptionForm)
+	}
+}
+
+// checkKinds: every kind but exemption, which has its own line, has a row or a
+// line that says how it was searched. A kind nobody thought of shows here.
+func (p *parser) checkKinds() {
+	for _, k := range kinds {
+		if k == kindExemption {
+			continue
+		}
+		i := slices.IndexFunc(p.m.Rows, func(r Row) bool { return r.Kind == k })
+		switch line := p.noRows[k]; {
+		case i >= 0 && line > 0:
+			p.errf(line, "`%s%s` contradicts the rows: %s is one; remove the line", noRowsLabel, k, p.m.Rows[i].ID)
+		case i < 0 && line == 0:
+			p.errf(p.surface.heading, "no row is of kind %s: add one, or one line `%s%s: <how they were searched>`", k, noRowsLabel, k)
+		}
 	}
 }
 

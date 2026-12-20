@@ -1,12 +1,12 @@
 # REVIEW: find it before the reviewer does
 
-The checks a run makes on its own diff so that a reviewer, human or bot, has nothing left to ask for. Each one comes from findings reviewers left on real pull requests (the ai-loops repository keeps them in `research/reviews/`). Cite as `REVIEW R<n>` or `REVIEW §n`.
+The checks a run makes on its own diff so that a reviewer, human or bot, has nothing left to ask for. Each one comes from findings reviewers left on real pull requests (the ai-loops repository keeps them in `research/reviews/`). R13 comes from security fixes that had to be done twice. Cite as `REVIEW R<n>` or `REVIEW §n`.
 
 ## 1. Who applies it, and when
 
 | Who | When | Scope |
 |---|---|---|
-| planner, plan-reviewer | plan | R1, R2 and R3: they are design decisions, and late ones cost a wave |
+| planner, plan-reviewer | plan | R1, R2, R3 and R13: they are design decisions, and late ones cost a wave |
 | every implementer | before the claims report (`ROLES.md` "Check before you report") | its own diff |
 | `qa-verifier` | each lane, each round | the lane's diff; as `qa-all`, the whole diff |
 | `qa-quality` | the quality pass | the whole diff, for what no single lane sees: R1, R8, R10, R11 |
@@ -67,11 +67,15 @@ A failed check is a failed claim. In a lane's QA file it takes the next free cla
 **When** the run opens a PR.
 **Do** check that the title names the change, not the goal. The body follows the project's PR template. Every changed file serves the charter, and an unrelated one (a `.gitignore` line for our own tools included) goes elsewhere. Two changes that could merge separately are two PRs. A red check is fixed or explained in the body. A new dependency on an experimental or test-only API says why.
 
+### R13. A new way in passes the old checks
+**When** the diff adds a route, a parameter, an operator or suffix, a join, a tool, an adapter, a cache or an output over data that already has rules.
+**Do** list the controls its siblings have (authentication, exposure, table rule, field rule, tenant, limits) and show each one on the new way in, with a test that is refused. Do it for each operation: a rule on reads says nothing about writes, filters, counts or error texts. The check decides on the value the code then uses, what it cannot read is refused, and a missing secret or rule never switches a protection off (`ADVISORY §19`).
+
 ## 3. No finding dies in a note
 
 A verifier that notices something has found it, and the next reviewer will find it too. So every line under `## Unclaimed problems` ends with one of these:
 - **in this diff:** it becomes a failed claim (§1), whatever its size;
-- **out of the charter or already there before the run:** `follow-up`, which the product-reviewer lists under Open follow-ups;
+- **out of the charter or already there before the run:** `follow-up`, which the product-reviewer lists under Open follow-ups. In an advisory run, one that concerns the guarantee or the root cause is a row of the map instead (`ADVISORY §11`);
 - **not a problem:** `refuted`, with the command or `file:line` that shows it.
 
 "Harmless", "optional hardening" and "unique enough" are none of these. A judgement that a broken rule does no harm today is a failed claim: following the rule is cheaper than defending the exception.

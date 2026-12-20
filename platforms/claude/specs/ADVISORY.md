@@ -7,6 +7,8 @@ An advisory run restores the whole guarantee that a report shows broken, not onl
 - Applies to a private lane (`BACKLOG-ADVISORY`), to a direct `/loops:work <advisory URL>` run, and to a review run (§8).
 - *Guarantee*: the security promise the report shows broken. Written in one sentence, without the reported endpoint, parameter or payload.
 - *Root cause*: the mistake in the code that breaks the guarantee, written in one sentence, wherever it occurs.
+- *Control*: one thing that stands between a caller and the protected data: authentication, an exposure setting, a table rule, a field rule, a tenant filter.
+- *Check* and *use*: the code that decides, and the code that then acts on the same input (§19).
 - *Surface map* (`surface.md`): every place with the guarantee or the root cause, and every way to observe its result (§5, §14).
 - *Pass*: one search of the repository from one angle, recorded in the map.
 - *Row*: one place in the map, with a kind and a state.
@@ -25,12 +27,14 @@ An advisory run restores the whole guarantee that a report shows broken, not onl
 
 - The charter states the broken guarantee in one sentence that names no reported endpoint, parameter or payload. Its first acceptance criterion (AC-1) is that guarantee. The reported proof of concept is one test of it, not the definition of it.
 - The root cause sentence names the mistake in the code, not the reported path. A sentence that names only the reported path is a defect in the map, even when the binary accepts it. The binary checks that both lines are present and not blank; the wording is judged by the reader (§16).
+- Write the guarantee about the data and the caller, not about the control that failed: "a caller never learns a column hidden from them", not "the list endpoint applies the field rule". The charter then lists every control the project puts in front of that data. Each `entry` row is compared with the whole list, because a route that lacked one control often lacks the next. A control that is missing there breaks the same guarantee: it is a row, not a vulnerability of another kind (§5).
 
 ## 4. History
 
 - Before planning, search git history, tests and local notes for earlier fixes of the same guarantee, and record what each one missed.
 - In a lane, the search covers git history and tests only. Notes about other advisories never enter a clone (§8, §12).
-- If an earlier fix exists, the plan enforces the guarantee in one shared place, or explains in the plan's Design why that is impossible.
+- If an earlier fix exists, the plan enforces the guarantee in one shared place, or explains in the plan's Design why that is impossible. One shared place that reads the input a second time is not enough (§19, F1).
+- Look for what earlier work already knew: "by design", "skipped", "left open", "unrestricted", "follow-up" and "TODO" in the comments, tests, commit messages and docs near the check. Each one that concerns the guarantee is a row. A test that asserts the weak behaviour is one too: the fix changes it.
 - The binary requires a `history` pass. Nothing observable proves that the search ran (§16).
 
 ## 5. The surface map and how far the search goes
@@ -49,6 +53,8 @@ An advisory run restores the whole guarantee that a report shows broken, not onl
 - The search goes as far as it can, with no cap on rows, passes, lanes or waves. In scope is every place where the same guarantee or the same root cause can break anywhere in the repository. That includes sibling entry points, other engines and adapters, other input forms, roles and configurations, copies of the pattern, and code that shares no caller with the reported path. Each one is a row.
 - The search covers both every way to reach the guarantee and every way to observe its result (the `output` rows). Code research and the attack (§9) each search for both.
 - Passes run from different angles until a pass adds no row. The five named angles (`guarantee`, `root-cause`, `data`, `entry-points`, `history`) are each used at least once. Each pass states what it searched, before the map was read where the angle allows.
+- Take the places from the code's own lists, not from the report: the registered routes, the parameters and suffixes the builder accepts, the operations on the data (read, create, replace, change, delete, count, export), the registered adapters. The pass names the list, where it is and how many items it has.
+- Every kind is accounted for: it has a row, or a line that says how it was searched (§14). `exemption` has its own line (§6).
 - Attack passes count as passes. After one that adds rows, another search pass is required.
 - A vulnerability of another kind found on the way is a private finding, not a row: in a lane through the findings path of `BACKLOG-ADVISORY §5`, in a direct run in the report to the user. It is never dropped, never public, and never a row.
 - Limit, stated plainly: recorded passes prove that searches were recorded and that the last one added nothing. They do not prove that the map is complete. The attack's own search and the human reading the map are the second look.
@@ -92,6 +98,8 @@ An advisory run restores the whole guarantee that a report shows broken, not onl
 
 - `loops run end --outcome done` is refused in an advisory run while any of these holds: a row is blank or `fix`; a `fixed` row has no test; a residual has no human decision; the newest attack verdict is missing, FAILED or stale (§15); no plan approval is recorded (§15); the run does not know its advisory, or a direct run is not in the clone of that advisory's private fork (§12). Enforced by the binary (§16).
 - A residual is decided by the human only, with `run decide --topic residual:<row> --by user` in a direct run, or `finish adv-<n> --accept S2[,S3] --note "<why>"` after a lane (`BACKLOG-ADVISORY §9`). A lane never accepts its own residual. A residual that breaks the same guarantee is never only an "open follow-up".
+- What the run knows, the map holds. Before the attack, the lead compares the map with every "out of scope", "by design", "pre-existing", "known" and "follow-up" line of the charter, the clarifications, the decisions, the reports and the QA files. One that concerns the guarantee or the root cause becomes a row, whatever its reason; a scope decision does not close it. The product-reviewer repeats this on `pr.md`. An attacker reads the fix and finds what it left.
+- An accepted residual has a next step: its note names the private advisory, or the private local note, that tracks it. "Another report covers it" is a residual too, until that fix is in the same release.
 - A lane with a residual ends with the human (`BACKLOG-ADVISORY §6`). Accepting a row records the decision, repeats the end and privacy checks, and opens the pull request in the private fork.
 - The human has three choices, and the output names each command: fix it (`finish adv-<n> --status queued --note "…"`; the note reaches the next lane's ticket), accept it (above), or track it as another private advisory and accept it here with that reason.
 - In a direct run the agent asks the same three questions in the chat.
@@ -110,6 +118,7 @@ An advisory run restores the whole guarantee that a report shows broken, not onl
 ## 13. Hand-off
 
 - A hand-off gives the human: the comment text (neutral; `out/<GHSA>.md`), the advisory page link, the breaking changes, the residual rows and what an attacker could still do through each, and a reminder that merging discloses the issue.
+- It also says that a fix protects nobody before it is released: until then every user runs the hole, the public diff points at it, and the same report arrives again from others. It names the next release, and the other fixes of the same guarantee that should ship in it.
 - Merging the fork's pull requests happens on the advisory page. GitHub documents that several open pull requests to the base branch block the merge, and that all open pull requests of the fork are merged together from the advisory. So a second pull request beside a reporter's blocks the merge (`BACKLOG-ADVISORY §3`).
 - Merging through the API, and commenting on a pull request in an advisory fork, have been refused in observed use. GitHub's documentation does not say this. Do not retry a refused merge or comment and do not work around it. Give the human the text instead. (Loops has no command that merges or comments.)
 
@@ -118,6 +127,7 @@ An advisory run restores the whole guarantee that a report shows broken, not onl
 `surface.md` (run dir, written by code research; read by `loops surface check`):
 - `Guarantee:` and `Root cause:` lines, one sentence each, neither blank.
 - A `## Passes` table (`pass | angle | searched | added`) and a `## Surface` table (`id | kind | where | form | state | evidence`), with an `Exemptions:` line.
+- One line `No rows of kind <kind>: <how they were searched>` for each kind without a row, except `exemption`. A kind with neither, with both, or with the line twice is an error.
 - Passes are `P1`, `P2`, … with no gap; the last pass adds `none` and is not an `attack` pass; each of the five named angles occurs; two passes in a row never share an angle.
 - Row ids are `S` and a number from 1, without a leading zero, each used once; gaps are fine. A `fix` or `fixed` row's evidence is `path::Name` (a relative path without `..`, not under `.loops/` or `.git/`, and a one-word name). The placeholders `-`, `?`, `n/a`, `none`, `todo` and `tbd` count as blank.
 - Any breach is an error with its line number, and any error refuses the file. Size cap 1 MiB.
@@ -139,7 +149,7 @@ Decided by event order in the run's events, not by time or by the lane's word.
 
 The binary (`loops`) enforces what it can check from the run's files and events. Each item is listed with its reason.
 - Triage keeps the advisory steps and refuses `--short` and `--skip` of them (§2). Reason: a skipped step cannot be checked later.
-- Map format, passes, row states and test existence (§14). Reason: these are checkable text.
+- Map format, passes, a word on every kind, row states and test existence (§14). Reason: these are checkable text.
 - `run end --outcome done` refusals (§11, including a run with no approved plan), `plan` and `implement` refusals (§15). Reason: the finish line must not depend on the agent's word.
 - `--by user` refused in a private lane (§12). Reason: a lane must not record a human's decision.
 - `loops run event` refuses the kinds that decide. Reason: a lane still can write its events file directly, so the supervisor judges for itself.
@@ -147,6 +157,9 @@ The binary (`loops`) enforces what it can check from the run's files and events.
 Only rules, with reasons:
 - Whether a sentence names only the reported path (§3). Reason: judgement.
 - That a history or other search actually ran, and that the map is complete (§4, §5). Reason: a recorded pass is text; nothing observable proves a search.
+- That the rows hold every item of the code's own lists, and every control (§3, §5). Reason: the binary cannot read the project's lists.
+- That the check sees what the use sees, and the rest of §19. Reason: judgement on the design.
+- That every known gap became a row, and that an accepted one is tracked (§11). Reason: prose.
 - That every exemption is listed and every way through it was tried (§6). Reason: the same as for the map.
 - The wording of clarify questions and of the clarify recommendation (§7). Reason: prose.
 - That the attacker was independent, searched before reading the map, and ran a service (§9). Reason: the binary sees only its file.
@@ -165,7 +178,7 @@ The supervisor (`BACKLOG-ADVISORY §10`) judges a lane's files itself and does n
 
 ## 18. Known limits
 
-- Recorded passes prove only that passes were recorded (§5).
+- Recorded passes prove only that passes were recorded (§5). So does a `No rows of kind` line.
 - The map reader does not see a row written outside the tables when it has no id and no pass names it.
 - The test check finds the name as a word in the named file. A comment, a string or a file that is not a test passes it. That the test exists, runs and fails without the fix is for QA, the gate and the attack to show.
 - A lane that rebuilds its environment can reach what the user's account reads (`BACKLOG-ADVISORY §7`).
@@ -175,3 +188,14 @@ The supervisor (`BACKLOG-ADVISORY §10`) judges a lane's files itself and does n
 - Edits through Bash, of source files or of the map before the attack is ingested, do not make an attack stale (§15).
 - A pull request opened after the supervisor's last look at the fork and before the push is not seen (§8).
 - The supervisor finds an open reporter pull request only. A reporter's patch that has no pull request in the fork is not found (§8).
+
+## 19. What the fix itself must do
+
+A complete map does not help when the fix is of the wrong kind. The plan's Design says how the fix meets each of these, the plan-reviewer blocks on it, and the attack tries to break it. Cite as `ADVISORY F<n>`.
+
+- **F1. One reading.** The check decides on the value the use will act on: the parsed request, the resolved name, the statement that was built. It does not read the raw input again with code of its own, because two readers of one input differ somewhere, and every difference is a bypass. Names are resolved once, in full (database, schema, table, column, default search path, alias), and the resolved name goes to both.
+- **F2. When a second reading cannot be avoided**, the Design says why, and a test proves the safe direction: everything the use touches was seen by the check. The other direction (everything the check lists appears in the result) passes while the check misses things. The test takes its inputs from a generator over the accepted grammar (a fuzz or property test), not only from a list of known forms.
+- **F3. What is not understood is refused.** Never skipped, ignored, taken as a literal, or left for a later step to reject. This holds for an input form, for a name that matches no rule, for a lookup that fails, and for an adapter that cannot answer.
+- **F4. A protection is never switched off to keep running.** A missing or weak secret, an unreadable rule or a value that does not parse stops the start, or refuses the request, with the reason. A log line is not a refusal.
+- **F5. Close the sink, not the source.** Where data becomes code (SQL, a shell, a path, a template), the sink takes it as data: a bound parameter, or a name from a fixed list. Escaping, quote doubling, a list of bad words and a filter at one entry are not fixes, because the next entry or the next quoting mode reaches the same sink. Every sink of that kind is a `pattern` row.
+- **F6. The fix adds no hole.** Its own new behaviour (a fallback, a new error text, a new exemption, a changed default) is attacked like the old one, errors and counts included.

@@ -81,7 +81,8 @@ func theMap(t *testing.T, rows ...string) surface.Map {
 	}
 	m, err := surface.Parse("Guarantee: g\nRoot cause: c\n## Passes\n| pass | angle | searched | added |\n|---|---|---|---|\n" +
 		"| P1 | guarantee | x | " + strings.Join(ids, ", ") + " |\n| P2 | root-cause | x | none |\n| P3 | data | x | none |\n| P4 | entry-points | x | none |\n| P5 | history | x | none |\n" +
-		"## Surface\n| id | kind | where | form | state | evidence |\n|---|---|---|---|---|---|\n" + table.String() + "\nExemptions: none - grep\n")
+		"## Surface\n| id | kind | where | form | state | evidence |\n|---|---|---|---|---|---|\n" + table.String() + "\nExemptions: none - grep\n" +
+		"No rows of kind operation: grep\nNo rows of kind input: grep\nNo rows of kind config: grep\nNo rows of kind role: grep\nNo rows of kind adapter: grep\nNo rows of kind extension: grep\nNo rows of kind output: grep\nNo rows of kind pattern: grep\n")
 	if err != nil {
 		t.Fatal(err)
 	}

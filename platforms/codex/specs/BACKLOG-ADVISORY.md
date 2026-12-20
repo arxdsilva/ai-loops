@@ -63,6 +63,8 @@ This spec states only what differs. Whatever it does not mention works as `BACKL
 **Duplicates.** One lane works the canonical; the riders' reports are in its ticket and each rider gets its own output file (§8).
 - `DUPLICATE-OF` is followed to the end of its chain. If that advisory is queued, the duplicate rides with it, and the skip list says which one it rides with. If it is fixed, invalid, filtered out, unreadable or unknown, or the chain is a cycle, the duplicate is not worked and the skip list names the canonical.
 - Two advisories that would both be queued are also grouped when both have a verdict with the same non-empty set of evidence file paths (line numbers dropped) and the same non-empty set of CWE ids. The canonical is the one with the higher severity, then the older, then the lower id. Any looser likeness is for the verdict's `DUPLICATE-OF` to state.
+- Reports of one broken guarantee (`ADVISORY §3`) belong in one lane, even when their paths, payloads and CWE ids differ. Separate lanes each close their own report, leave the rest to each other, and edit the same check at the same time. Whoever writes the verdicts names one canonical with `DUPLICATE-OF`, and the riders keep their own output file and credit. An advisory called an "incomplete fix" of another, or one that names the same check in its evidence, is the usual sign.
+- A lane reads no notes about other advisories (§4). So a gap that an earlier lane or hand-off wrote down reaches the next lane only through the canonical's verdict: put it under `Vectors`, or under `Fix brief`.
 
 **Order.** Severity (critical, high, medium, low, then `unknown` for an advisory without one), then the oldest, then the GHSA id.
 

@@ -29,6 +29,15 @@ Root cause: the customer id is taken from the request, not the session
 |---|---|---|---|---|---|
 | S1 | entry | internal/httpapi/orders.go:40 | GET by id | fix | internal/httpapi/orders_test.go::TestOrderOwnerOnly |
 | S2 | exemption | internal/httpapi/auth.go:12 | internal header | residual | a caller who can set the header still reads any order |
+
+No rows of kind operation: searched the routes, flags and adapters
+No rows of kind input: searched the routes, flags and adapters
+No rows of kind config: searched the routes, flags and adapters
+No rows of kind role: searched the routes, flags and adapters
+No rows of kind adapter: searched the routes, flags and adapters
+No rows of kind extension: searched the routes, flags and adapters
+No rows of kind output: searched the routes, flags and adapters
+No rows of kind pattern: searched the routes, flags and adapters
 `
 
 const (
@@ -95,13 +104,47 @@ func TestParse_AcceptsWhatTheGrammarAllows(t *testing.T) {
 		"an inline comment":               strings.Replace(example, "GET by id", "GET <!-- by --> by id", 1),
 		"a comment mark in a fence":       example + "\n```\n<!-- not a comment\n```\n",
 		"aligned separator":               strings.Replace(example, "|---|---|---|---|\n", "| :-- | :-: | --- | --: |\n", 1),
-		"no exemption row":                strings.Replace(example, "| S2 | exemption |", "| S2 | pattern |", 1) + "\nExemptions: none - grep for trusted callers and admin flags\n",
-		"attack pass, then another": strings.Replace(example, lineP5,
-			strings.Replace(lineP5, "none", "none", 1)+"\n| P6 | attack | qa/attack.r1.md | S3 |\n| P7 | other | the same pattern in cmd | none |", 1) +
-			"| S3 | pattern | cmd/shop/main.go:9 | flag | safe | the flag is read by the operator only |\n",
+		"no exemption row":                strings.Replace(strings.Replace(example, "| S2 | exemption |", "| S2 | pattern |", 1), "No rows of kind pattern: searched the routes, flags and adapters\n", "", 1) + "\nExemptions: none - grep for trusted callers and admin flags\n",
+		"attack pass, then another": strings.NewReplacer(
+			lineP5, lineP5+"\n| P6 | attack | qa/attack.r1.md | S3 |\n| P7 | other | the same pattern in cmd | none |",
+			lineS2, lineS2+"\n| S3 | entry | cmd/shop/main.go:9 | flag | safe | the flag is read by the operator only |").Replace(example),
 	}
 	for name, text := range cases {
 		t.Run(name, func(t *testing.T) { mustParse(t, text) })
+	}
+}
+
+// A kind the map says nothing about was not searched: it needs a row, or a
+// line that says how its absence was checked.
+func TestParse_EveryKindIsAccountedFor(t *testing.T) {
+	const operation = "No rows of kind operation: searched the routes, flags and adapters\n"
+	if got := mustParse(t, example).NoRows["operation"]; got != "searched the routes, flags and adapters" {
+		t.Errorf("NoRows[operation] = %q", got)
+	}
+	cases := []struct {
+		name string
+		text string
+		line int
+		want string
+	}{
+		{"a kind left out", swap(t, operation, ""), 15, "no row is of kind operation: add one, or one line `No rows of kind operation: <how they were searched>`"},
+		{"a line that contradicts a row", example + "No rows of kind entry: grep\n", 29, "`No rows of kind entry` contradicts the rows: S1 is one; remove the line"},
+		{"a second line for a kind", example + operation, 29, "a second `No rows of kind operation` line: keep one"},
+		{"a kind the file does not know", example + "No rows of kind route: grep\n", 29, `unknown kind "route"`},
+		{"exemptions have their own line", example + "No rows of kind exemption: grep\n", 29, "write `Exemptions: none - <how they were searched>`"},
+		{"no word on the search", swap(t, operation, "No rows of kind operation: n/a\n"), 21, "say how they were searched"},
+		{"no colon", swap(t, operation, "No rows of kind operation\n"), 21, "say how they were searched"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Parse(c.text)
+			if err == nil {
+				t.Fatal("accepted")
+			}
+			if want := fmt.Sprintf("line %d: ", c.line); !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("error %q, want %q and %q", err, want, c.want)
+			}
+		})
 	}
 }
 
@@ -312,7 +355,7 @@ func TestParse_HasNoCapOnRowsOrPasses(t *testing.T) {
 		fmt.Fprintf(&passes, "| P%d | %s | package %d | %s |\n", p+1, angles[p%5], p, added)
 	}
 	for r := range 500 {
-		fmt.Fprintf(&rows, "| S%d | exemption | f%d.go:1 | any | safe | checked |\n", r+1, r)
+		fmt.Fprintf(&rows, "| S%d | %s | f%d.go:1 | any | safe | checked |\n", r+1, kinds[r%len(kinds)], r)
 	}
 	m := mustParse(t, "Guarantee: g\nRoot cause: c\n## Passes\n| pass | angle | searched | added |\n|---|---|---|---|\n"+passes.String()+
 		"## Surface\n| id | kind | where | form | state | evidence |\n|---|---|---|---|---|---|\n"+rows.String())
@@ -393,7 +436,7 @@ func TestProblem_String(t *testing.T) {
 
 func TestMap_Lookups(t *testing.T) {
 	m := mustParse(t, strings.Replace(swap(t, "| fix |", "| fixed |", "their tests | none |", "their tests | S3 |\n| P6 | other | vendored copies | none |"),
-		lineS2, lineS2+"\n| S3 | pattern | b.go:1 | body | fixed | pkg/b_test.go::TestB |", 1))
+		lineS2, lineS2+"\n| S3 | entry | b.go:1 | body | fixed | pkg/b_test.go::TestB |", 1))
 	want := []TestRef{{"S1", "internal/httpapi/orders_test.go", "TestOrderOwnerOnly"}, {"S3", "pkg/b_test.go", "TestB"}}
 	if got := m.Tests(); !slices.Equal(got, want) {
 		t.Errorf("Tests = %v, want %v", got, want)

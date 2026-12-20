@@ -36,6 +36,7 @@ loops backlog --source advisories sync
 loops backlog --source advisories status
 ```
 4. Tell the user, in at most 6 lines, before any lane starts:
+   - when two queued advisories share an evidence file in `sync --json`, or one is called an incomplete fix of another, name the pair: if they break one guarantee, the user adds `DUPLICATE-OF` to one verdict and one lane closes both after the next `sync` (BACKLOG-ADVISORY §2). Start the other lanes first, by name (`work adv-<n>`);
    - the repo, the lanes, the queue size and the first `adv-<n>` with its GHSA id, and how many advisories are on the skip list;
    - **each lane creates a temporary private fork on GitHub for its advisory if it is missing, clones that fork, and opens the pull request inside it.** Nothing else goes to GitHub: no issue, comment, label or pull request on the base repository, and no change to any advisory. Notes and findings stay in `.loops/advisories/` on this machine (BACKLOG-ADVISORY §3, §7);
    - this is not an OS sandbox: a lane's agent runs as the user and can reach what the user's account can reach (the `gh` login, `~/.ssh`). For advisories from unknown reporters, run the lanes in a container or on a machine without those credentials (BACKLOG-ADVISORY §7);

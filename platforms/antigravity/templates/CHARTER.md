@@ -8,6 +8,7 @@
 Run: <run id> | Ticket: <ref or "text"> | Checkpoints: <loops run ask output, e.g. "none" or "plan,product">
 Guarantee: <advisory runs only: one sentence, no endpoint, parameter or payload of the report (specs/ADVISORY.md §3)>
 Root cause: <advisory runs only: one sentence naming the mistake in the code, not the reported path (specs/ADVISORY.md §3)>
+Controls: <advisory runs only: every control the project puts in front of this data: authentication, exposure, table rule, field rule, tenant (specs/ADVISORY.md §3)>
 
 ## Goal
 <one or two sentences: the outcome the user wants, in their terms>

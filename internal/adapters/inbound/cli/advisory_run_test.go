@@ -89,6 +89,15 @@ Root cause: the customer id is taken from the request, not the session
 |---|---|---|---|---|---|
 | S1 | entry | internal/httpapi/orders.go:40 | GET by id | %s | %s |
 | S2 | exemption | internal/httpapi/auth.go:12 | internal header | %s | %s |
+
+No rows of kind operation: searched the routes, flags and adapters
+No rows of kind input: searched the routes, flags and adapters
+No rows of kind config: searched the routes, flags and adapters
+No rows of kind role: searched the routes, flags and adapters
+No rows of kind adapter: searched the routes, flags and adapters
+No rows of kind extension: searched the routes, flags and adapters
+No rows of kind output: searched the routes, flags and adapters
+No rows of kind pattern: searched the routes, flags and adapters
 `, s1State, s1Evidence, s2State, s2Evidence)
 }
 

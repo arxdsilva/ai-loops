@@ -30,6 +30,13 @@ Root cause: the customer id is taken from the request, not the session
 | S2 | pattern | internal/httpapi/list.go:9 | list | safe | the list filters by session |
 
 Exemptions: none - grep for trusted callers and admin flags
+No rows of kind operation: searched the routes, flags and adapters
+No rows of kind input: searched the routes, flags and adapters
+No rows of kind config: searched the routes, flags and adapters
+No rows of kind role: searched the routes, flags and adapters
+No rows of kind adapter: searched the routes, flags and adapters
+No rows of kind extension: searched the routes, flags and adapters
+No rows of kind output: searched the routes, flags and adapters
 `
 
 func advDoc(round int, verdict string, findings ...string) string {

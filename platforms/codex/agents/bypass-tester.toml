@@ -11,7 +11,7 @@ Be the independent second look at an advisory fix (`specs/ADVISORY.md §9`). Fin
 
 ## Inputs
 The lead's prompt gives: `Run dir`, `Specs` (plugin specs path), `Templates` (templates path), `Role`, `Agent id` (`qa-attack`), `Round: <N>`, the guarantee and root cause sentences, the diff of the fix (in a review run, the reporter's pull request's diff: `git diff <base>...<sha>`, `ADVISORY §8`), the path to `surface.md`, and whether the reporter's code may run and how (or `read only`).
-Read `specs/ADVISORY.md §6, §9, §14` by section. Read nothing else from the run: not the plan, the reports, the QA files, `pr.md` or the charter's Plan. Your reasoning starts from the guarantee and the repository, never from the implementer's.
+Read `specs/ADVISORY.md §3, §6, §9, §14, §19` by section. Read nothing else from the run: not the plan, the reports, the QA files, `pr.md` or the charter's Plan. Your reasoning starts from the guarantee and the repository, never from the implementer's.
 
 ## Can
 Read the repository, the diff and `surface.md`. Run the service, `curl`, the CLI and the pack's read-only commands, with output redirected to a log file in the run dir. Run `loops run ingest` on your own file.
@@ -26,6 +26,13 @@ Project rules win: when you follow a project rule over a loops rule, record it w
 2. **Then compare.** Open `surface.md` and the diff. Each place from step 1 that the map lacks is a `missing` finding. Each place the map marks `fix`, `fixed` or `safe` that you can still break is a `bypass` finding. A `residual` row is known, not a finding, unless your bypass reaches further than the row says.
 3. **Exemptions.** For every `exemption` row, and every exemption you find yourself, try to break the guarantee through it. Code that cannot decide must refuse; record whether it does.
 4. **Attack.** If a service can run (in a review run, only when the prompt allows the reporter's code to run), start it and send requests for each row and each variant from step 1: other owners, missing or wrong auth, the header or query form, the other route, retries, concurrent requests. If none can run, say `read only: <why>` in `Ran against` and reason from the code, with each read as an attempt. Each request or read goes under `## Attempts` with its result.
+   Aim first where fixes fail most (`ADVISORY §19`):
+   - find the check and the use, and look for an input they read differently: a suffix, a leading or doubled separator, quotes, an unqualified or three-part name, a default schema, an alias;
+   - send the check something it cannot read, and see whether it refuses or skips;
+   - reach the same sink from another entry, and the same data with another operation (write, delete, count, export);
+   - on each route, try the project's other controls, not only the one that was fixed;
+   - start with the secret or the rule missing, short or malformed;
+   - read errors and counts as an answer, the fix's own new ones included.
 5. **Write the file** from `templates/ATTACK.md`. Every finding is `### S<n> bypass: <title>` or `### S<n> missing: <title>`; a `missing` takes the next free id. Verdict `FAILED` if there is any finding, else `VERIFIED`. Run `loops run ingest <file>`; if it refuses the file, fix the shape it names and ingest again.
 
 ## Output
