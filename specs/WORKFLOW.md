@@ -104,6 +104,7 @@ Flags on `/loops:work`:
 - After `MaxPlanRounds` (3) rounds with blocking items still open, the lead rules on each one (§2.7), or asks the user when `plan` is a checkpoint.
 - **Scope check.** Before it accepts an approved plan, the lead checks it against `charter.md`: every AC is served by at least one lane, no lane serves nothing in scope, and every out-of-scope item stays out. A gap goes back to the planner as a new round. The lead then adds the plan version and the final ACs to the charter.
 - At a `plan` checkpoint the lead shows a ≤25-line plan summary (ask the user: Approve / Request changes / Stop). "Request changes" sends the user's notes to the planner as a new round. The answer is recorded with `loops run decide --by user`.
+- **Mockup** (triage step `mockup`, touch `ui` only). After `APPROVE` and before `loops run phase implement`, the lead loads `loops:design` (`skills/design`): a brief, a token plan from the project's own CSS, a static mockup in `mockups/<screen>/` that links the real stylesheet, desktop and phone screenshots, and a fixed self-critique. It writes no production code and never redesigns unasked. At a `plan` checkpoint the lead shows the screenshots with the plan summary under the same choices; "Request changes" is a new mockup. Otherwise it records its own decision (`loops run decide --topic mockup`), and the open points go to the PR's Open follow-ups. The screenshots return as before/after proof under `proofs/ui/` (§2.5).
 
 ### 2.3 Implement
 
@@ -180,6 +181,7 @@ The `product-reviewer` does the following, in order. In a private advisory lane 
    - concurrent requests;
    - downstream failure, where it can be simulated.
 3. Saves each check as `proofs/AC-<n>[-<case>].md` (`templates/PROOF.md`): the command, the trimmed output, and log excerpts. Records `loops run event --kind proof --name AC-<n> --ref proofs/...`.
+   With touch `ui`, it also takes the mockup's screenshots (desktop and phone) of the running change as `proofs/ui/AC-<n>-after-{desktop,phone}.png`, beside the `before` pair saved at the mockup step, and `pr.md` shows each pair side by side (`skills/design`).
 4. Records `loops run verdict --name AC-<n> --status VERIFIED|FAILED`.
 5. On FAILED: records a loopback to the owning role, with `--round` set to the product round the lead passes as `Round: <N>`, and gives the lead the proof that shows the gap. The run returns to `implement` (`MaxProductRounds` = 2, then the lead decides, §2.7).
 6. When every AC is VERIFIED:
@@ -317,7 +319,7 @@ A one-line typo fix and a new payment flow should not cost the same. The lead tr
 | `--kind` | `docs`, `typo`, `config`, `test` (no behaviour change); `bugfix`, `feature` (behaviour change); `refactor` (structure only); `upgrade` (a language, toolchain or dependency upgrade; implies `deps`) |
 | `--files N` | files the change touches: an estimate at intake, the real count at the recheck |
 | `--langs N` | language packs the change touches (default 1) |
-| `--touches` | risk areas: `api` (public interface, contract, CLI or wire format), `schema` (persisted data, migrations), `security` (auth, crypto, secrets, untrusted input), `concurrency`, `deps`, `external` (facts defined outside the repo to look up: an outside API, library, standard, or a reference design or product the ticket matches), `layer` (a new package, module or layer) |
+| `--touches` | risk areas: `api` (public interface, contract, CLI or wire format), `schema` (persisted data, migrations), `security` (auth, crypto, secrets, untrusted input), `concurrency`, `deps`, `external` (facts defined outside the repo to look up: an outside API, library, standard, or a reference design or product the ticket matches), `layer` (a new package, module or layer), `ui` (what a user sees: templates, CSS, HTML, components, page layout) |
 | `--unclear` | the ticket has open points |
 | `--clarify-research` | the user asked to clarify the ticket with the research briefs (§2.1) |
 | `--short` | the user chose short mode (below) |
@@ -334,7 +336,7 @@ When unsure, the lead picks the larger estimate and names the touch: triage errs
 | `trivial` | `docs`, `typo`, `config` or `test`, at most 2 files, nothing touched | the gate only (and clarify when `--unclear`); the charter holds only the goal and the ACs, and there is no `reflection.md` |
 | `small` | anything else | `memory`, `research-code`, `planner`, `qa-verify`, and `product-proof` when the kind changes behaviour |
 
-Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `security` or `deps` keeps `research-practices` and `qa-security`; `layer` keeps `research-practices`; `deps` keeps `architect` (wave 0 owns manifests and lockfiles); `--unclear` keeps `clarify`; `--clarify-research` keeps `clarify` and `research-code`.
+Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `security` or `deps` keeps `research-practices` and `qa-security`; `layer` keeps `research-practices`; `ui` keeps `mockup` (every other run skips it); `deps` keeps `architect` (wave 0 owns manifests and lockfiles); `--unclear` keeps `clarify`; `--clarify-research` keeps `clarify` and `research-code`.
 
 **The rules cache.** In the `small` and `standard` tiers, `research-practices` also runs when the rules cache misses, and only then without one of its touches. The cache key hashes the project-wide rule files the practices-researcher scans first (the root `AGENTS.md` and `CLAUDE.md`, `.cursorrules`, `.cursor/rules/`, `CONTRIBUTING*`, `.loops/config.json`, each detected pack's `config_files`) and the loops rules they are compared with (`specs/ARCHITECTURE.md`, `SOLID.md`, `TESTING.md`, `REPO_PRACTICES.md`, `ENGINEERING.md` and each detected pack's `RULES.md`), not the loops version, so a release that leaves those rules alone keeps the cache. Package `AGENTS.md` files are not keyed and their conflicts are not cached: the researcher lists them in a separate section, and in a cached run the planner and each lane read the nearest one (ROLES.md "Project rules first"). `loops run triage` looks the key up (signal `rules_cached`) and prints a `rules:` line; on a hit with the step skipped it writes `research/practices.md` from the cache (the cached `## Project rules that supersede loops` section, marked as cached). Leaving research (`loops run phase` from `research` to a later phase) saves the section of a brief the researcher wrote, once per key. Entries live in the main checkout's `.loops/cache/rules/`, shared by its worktrees. A `trivial` run never runs the researcher for the cache.
 
@@ -343,7 +345,7 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 - `--short` on `/loops:work`, or the user's own words, is the yes up front: the lead passes `--short` without asking.
 - An advisory run never offers or takes short mode, and `--advisory` keeps its steps whatever the tier says (`ADVISORY §2`, `BACKLOG-ADVISORY §4`).
 - `"short"` in `.loops/config.json`: `"ask"` (the default) as above, `"always"` applies short mode without asking, `"never"` never offers it (an explicit `--short` still applies).
-- It never applies to a `standard` task, to a task that touches `security` or `deps`, or under `--clarify-research` (the user asked for research) or `--full`. Asked for anyway, triage prints `short: not for this run: <reason>` and keeps the tier's steps. A `trivial` task already skips every step, so it is not offered.
+- It never applies to a `standard` task, to a task that touches `security`, `deps` or `ui`, or under `--clarify-research` (the user asked for research) or `--full`. Asked for anyway, triage prints `short: not for this run: <reason>` and keeps the tier's steps. A `trivial` task already skips every step, so it is not offered.
 - The recheck keeps short mode only while the real diff is still a short task; when it outgrows one, the skipped steps of later phases come back as usual and triage prints why.
 - A backlog lane cannot ask (BACKLOG §3): it never offers short mode and runs short only under `"always"`.
 
@@ -359,6 +361,7 @@ Touches add steps back in any tier: `external` or `deps` keeps `research-web`; `
 | `research-hardware` | research | (kept: the lead runs `loops hw --write`) `loops plan check` probes the machine itself |
 | `planner` | plan | the lead writes a short `plan.v1.md` from `templates/PLAN.md` (ACs, one lane per AC, the proof plan) and runs `loops plan check` on it |
 | `plan-review` | plan | the plan is accepted when `loops plan check` is clean; no `plan` verdict is recorded |
+| `mockup` | plan | no mockup or screenshots. Kept only with touch `ui`; any other run skips it and never lists it. The lead runs it after the plan is approved and before `implement` (§2.2) |
 | `architect` | implement | no wave 0; the lane writes the contract it needs, and the gate's build check covers it |
 | `qa-per-lane` | qa | one `qa-verifier` (Agent id `qa-all`) verifies every lane's report |
 | `qa-verify` | qa | no verifier; the gate is the check, and the lead reads the diff against `specs/REVIEW.md` before the PR |

@@ -229,6 +229,13 @@ func nextProduct(s State, open []VerdictInfo) string {
 	return "have the product-reviewer prove every AC, then open the PR" + gateSuffix(s, PhaseProduct)
 }
 
+func mockupNote(s State) string {
+	if Skips(s, StepMockup) {
+		return ""
+	}
+	return "make the mockup (loops:design: screenshots at desktop and phone width, shown to the user at a plan checkpoint), then "
+}
+
 func nextPlan(s State) string {
 	last := ""
 	for _, v := range s.Verdicts {
@@ -238,7 +245,7 @@ func nextPlan(s State) string {
 	}
 	switch {
 	case last == StatusApprove:
-		return "the plan is approved: extract the lanes and enter implement" + gateSuffix(s, PhasePlan)
+		return "the plan is approved: " + mockupNote(s) + "extract the lanes and enter implement" + gateSuffix(s, PhasePlan)
 	case last == StatusChanges && s.PlanRounds >= MaxPlanRounds:
 		if Asks(s, PhasePlan) {
 			return "plan rounds exhausted: ask the user about the open blocking items"
@@ -247,9 +254,9 @@ func nextPlan(s State) string {
 	case last == StatusChanges:
 		return fmt.Sprintf("send plan-review.r%d.md back to the same planner (round %d of %d)", s.PlanRounds, s.PlanRounds+1, MaxPlanRounds)
 	case Skips(s, StepPlanner):
-		return "triage skipped the planner: write a short plan.v1.md yourself (one lane per AC), run loops plan check on it, then enter implement" + gateSuffix(s, PhasePlan)
+		return "triage skipped the planner: write a short plan.v1.md yourself (one lane per AC), run loops plan check on it, " + mockupNote(s) + "then enter implement" + gateSuffix(s, PhasePlan)
 	case Skips(s, StepPlanReview):
-		return "spawn the planner (triage skipped the plan-reviewer); when plan.v1.md passes loops plan check, enter implement" + gateSuffix(s, PhasePlan)
+		return "spawn the planner (triage skipped the plan-reviewer); when plan.v1.md passes loops plan check, " + mockupNote(s) + "enter implement" + gateSuffix(s, PhasePlan)
 	}
 	return "spawn the planner, then the plan-reviewer"
 }

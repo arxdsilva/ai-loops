@@ -25,6 +25,7 @@ const (
 	StepResearchHardware  Step = "research-hardware"  // research: the lead runs loops hw --write (no agent); skipped = plan check probes the machine
 	StepPlanner           Step = "planner"            // plan: skipped = the lead writes a short plan.v1.md itself
 	StepPlanReview        Step = "plan-review"        // plan: plan-reviewer
+	StepMockup            Step = "mockup"             // plan: loops:design mockup and screenshots before implement; kept only when ui is touched
 	StepArchitect         Step = "architect"          // implement: wave 0 (architect and <id>-engineer toolchain lanes)
 	StepQAPerLane         Step = "qa-per-lane"        // qa: skipped = one qa-verifier for every lane
 	StepQAVerify          Step = "qa-verify"          // qa: skipped = no verifier; the gate is the check
@@ -38,7 +39,7 @@ const (
 var Steps = [...]Step{
 	StepClarify, StepMemory,
 	StepResearchWeb, StepResearchPractices, StepResearchCode, StepResearchHardware,
-	StepPlanner, StepPlanReview,
+	StepPlanner, StepPlanReview, StepMockup,
 	StepArchitect,
 	StepQAPerLane, StepQAVerify, StepQuality, StepSecurity,
 	StepProductProof,
@@ -97,10 +98,11 @@ const (
 	TouchDeps        Touch = "deps"        // adds, removes or bumps a dependency
 	TouchExternal    Touch = "external"    // facts defined outside the repo: an outside API, library, standard or reference design to look up
 	TouchLayer       Touch = "layer"       // a new package, module or layer
+	TouchUI          Touch = "ui"          // what a user sees: templates, CSS, HTML, components, page layout
 )
 
 // Touches lists the risk areas `loops run triage --touches` accepts.
-var Touches = [...]Touch{TouchAPI, TouchSchema, TouchSecurity, TouchConcurrency, TouchDeps, TouchExternal, TouchLayer}
+var Touches = [...]Touch{TouchAPI, TouchSchema, TouchSecurity, TouchConcurrency, TouchDeps, TouchExternal, TouchLayer, TouchUI}
 
 // Size limits per tier, in files the change touches.
 const (
@@ -115,7 +117,7 @@ func (st Step) Phase() Phase {
 		return PhaseIntake
 	case StepResearchWeb, StepResearchPractices, StepResearchCode, StepResearchHardware:
 		return PhaseResearch
-	case StepPlanner, StepPlanReview:
+	case StepPlanner, StepPlanReview, StepMockup:
 		return PhasePlan
 	case StepArchitect:
 		return PhaseImplement
@@ -271,6 +273,8 @@ func ShortBlock(t Tier, sig Signals) string {
 		return "it touches security"
 	case sig.has(TouchDeps):
 		return "it changes dependencies"
+	case sig.has(TouchUI):
+		return "it changes what a user sees, so the mockup step stays"
 	case sig.ClarifyResearch:
 		return "the user asked to clarify the ticket with research"
 	}
@@ -372,6 +376,7 @@ func skipsFor(t Tier, sig Signals) []Step {
 	if sig.has(TouchDeps) {
 		keep[StepArchitect] = true // wave 0 owns the manifests and lockfiles
 	}
+	keep[StepMockup] = sig.has(TouchUI)
 	var out []Step
 	for _, st := range Steps {
 		if !keep[st] {
@@ -441,9 +446,13 @@ func Adjust(t Triage, keep, skip []Step) Triage {
 }
 
 // Skips reports whether the run skips step st. Reflect comes back once the
-// run has a loop-back: a loop-back is a lesson worth a reflector. An advisory
+// run has a loop-back: a loop-back is a lesson worth a reflector. The mockup
+// runs only for a run that touches ui, whatever the triage skip list holds. An advisory
 // run keeps its floor also when it was triaged before the signal arrived.
 func Skips(s State, st Step) bool {
+	if st == StepMockup && !s.Triage.Signals.has(TouchUI) {
+		return true
+	}
 	if !slices.Contains(s.Triage.Skip, st) {
 		return false
 	}
@@ -453,10 +462,15 @@ func Skips(s State, st Step) bool {
 	return st != StepReflect || len(s.LoopBacks) == 0
 }
 
-// Skipped returns the steps the run skips now, in Steps order.
+// Skipped returns the steps the run skips now, in Steps order. The mockup
+// is left out of a run that never touched ui: it has no UI to mock, so
+// naming the step would only add noise.
 func Skipped(s State) []Step {
 	var out []Step
 	for _, st := range Steps {
+		if st == StepMockup && !s.Triage.Signals.has(TouchUI) {
+			continue
+		}
 		if Skips(s, st) {
 			out = append(out, st)
 		}

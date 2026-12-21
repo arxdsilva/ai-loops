@@ -34,5 +34,11 @@ New-code coverage: <X>% (min 70%), tests run under each pack's race policy
 
 </details>
 
+<!-- With touch `ui`: one table per changed screen, the pairs from proofs/ui/, side by side. -->
+| | Before | After |
+|---|---|---|
+| Desktop | ![before desktop](proofs/ui/AC-<n>-before-desktop.png) | ![after desktop](proofs/ui/AC-<n>-after-desktop.png) |
+| Phone | ![before phone](proofs/ui/AC-<n>-before-phone.png) | ![after phone](proofs/ui/AC-<n>-after-phone.png) |
+
 Run report: report.html (attached in run dir)
 ```

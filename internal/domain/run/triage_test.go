@@ -26,6 +26,8 @@ func TestDecideTiers(t *testing.T) {
 		{"concurrency", Signals{Kind: TaskRefactor, Files: 2, Touches: []Touch{TouchConcurrency}}, TierStandard},
 		{"unknown kind", Signals{Kind: "rewrite", Files: 1}, TierStandard},
 		{"upgrade", Signals{Kind: TaskUpgrade, Files: 2}, TierSmall},
+		{"ui alone stays small", Signals{Kind: TaskFeature, Files: 3, Touches: []Touch{TouchUI}}, TierSmall},
+		{"ui on a typo is no longer trivial", Signals{Kind: TaskTypo, Files: 1, Touches: []Touch{TouchUI}}, TierSmall},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -50,8 +52,8 @@ func TestDecideSkips(t *testing.T) {
 		}
 	})
 	t.Run("standard skips nothing while the rules are not cached", func(t *testing.T) {
-		if got := Decide(Signals{Kind: TaskFeature, Files: 9}).Skip; got != nil {
-			t.Errorf("skip = %v, want none", got)
+		if got := Decide(Signals{Kind: TaskFeature, Files: 9}).Skip; !slices.Equal(got, []Step{StepMockup}) {
+			t.Errorf("skip = %v, want only mockup (no ui touched)", got)
 		}
 	})
 	cases := []struct {
@@ -111,13 +113,31 @@ func TestDecideSkips(t *testing.T) {
 			"standard with cached rules skips only practices",
 			Signals{Kind: TaskFeature, Files: 9, RulesCached: true},
 			[]Step{StepClarify, StepResearchWeb, StepResearchCode, StepResearchHardware, StepPlanReview, StepArchitect, StepQAPerLane, StepQuality, StepSecurity, StepProductProof, StepReflect},
-			[]Step{StepResearchPractices},
+			[]Step{StepResearchPractices, StepMockup},
 		},
 		{
-			"standard without cached rules skips nothing",
+			"standard without cached rules skips only the mockup",
 			Signals{Kind: TaskFeature, Files: 9},
+			[]Step{StepClarify, StepResearchWeb, StepResearchPractices, StepPlanReview, StepProductProof},
+			[]Step{StepMockup},
+		},
+		{
+			"ui keeps the mockup in a small run",
+			Signals{Kind: TaskFeature, Files: 3, Touches: []Touch{TouchUI}, RulesCached: true},
+			[]Step{StepMockup, StepPlanner, StepProductProof},
+			[]Step{StepResearchWeb, StepArchitect},
+		},
+		{
+			"ui keeps every step in a standard run",
+			Signals{Kind: TaskFeature, Files: 9, Touches: []Touch{TouchUI}},
 			Steps[:],
 			nil,
+		},
+		{
+			"no ui skips the mockup in a small run",
+			Signals{Kind: TaskFeature, Files: 3, RulesCached: true},
+			nil,
+			[]Step{StepMockup},
 		},
 		{
 			"a new layer keeps practices",
@@ -223,6 +243,7 @@ func TestShortMode(t *testing.T) {
 		"security":         {Kind: TaskBugfix, Files: 2, Touches: []Touch{TouchSecurity}, Short: true},
 		"deps":             {Kind: TaskUpgrade, Files: 2, Short: true},
 		"clarify-research": {Kind: TaskBugfix, Files: 2, ClarifyResearch: true, Short: true},
+		"ui":               {Kind: TaskFeature, Files: 2, Touches: []Touch{TouchUI}, Short: true},
 	}
 	for name, sig := range blocked {
 		t.Run(name+" is not short", func(t *testing.T) {
@@ -326,8 +347,11 @@ func TestParseTriageInputs(t *testing.T) {
 	if got, err := ParseTouches("api,deps none"); err != nil || !slices.Equal(got, []Touch{TouchAPI, TouchDeps}) {
 		t.Errorf("ParseTouches = %v, %v", got, err)
 	}
-	if _, err := ParseTouches("ui"); err == nil {
-		t.Error("ParseTouches(ui) accepted an unknown touch")
+	if got, err := ParseTouches("ui"); err != nil || !slices.Equal(got, []Touch{TouchUI}) {
+		t.Errorf("ParseTouches(ui) = %v, %v", got, err)
+	}
+	if _, err := ParseTouches("frontend"); err == nil {
+		t.Error("ParseTouches(frontend) accepted an unknown touch")
 	}
 	if k, err := ParseTaskKind(" Bugfix "); err != nil || k != TaskBugfix {
 		t.Errorf("ParseTaskKind = %q, %v", k, err)
@@ -372,6 +396,8 @@ func TestNextFollowsTriage(t *testing.T) {
 		{"clarify-research after research", state(tri(Signals{Kind: TaskBugfix, Files: 2, ClarifyResearch: true}), phase(PhaseResearch)), "clarify again with the briefs (loops:clarify, research session)"},
 		{"trivial plan", state(tri(trivial), phase(PhasePlan)), "write a short plan.v1.md yourself"},
 		{"small plan", state(tri(small), phase(PhasePlan)), "triage skipped the plan-reviewer"},
+		{"ui plan names the mockup", state(tri(Signals{Kind: TaskFeature, Files: 2, Touches: []Touch{TouchUI}}), phase(PhasePlan)), "make the mockup (loops:design"},
+		{"ui approved plan names the mockup", state(tri(Signals{Kind: TaskFeature, Files: 9, Touches: []Touch{TouchUI}}), phase(PhasePlan), verdict("plan", StatusApprove, 1)), "make the mockup (loops:design"},
 		{"implement asks for a recheck", state(tri(small), phase(PhaseImplement)), "loops run triage --recheck"},
 		{"implement after recheck", state(rechecked(small), phase(PhaseImplement)), "enter qa and verify each report"},
 		{"small qa", state(tri(small), phase(PhaseQA)), "when the last lane reports, run loops gate"},
@@ -437,5 +463,33 @@ func TestPhaseRefusal(t *testing.T) {
 		if c.refuse && !strings.Contains(got, "loops run triage --kind") {
 			t.Errorf("%s: the refusal must name the fix: %q", c.name, got)
 		}
+	}
+}
+
+func TestMockupRunsOnlyWithUI(t *testing.T) {
+	note := func(tr Triage) Event {
+		b, _ := json.Marshal(tr)
+		return Event{Kind: KindTriage, Name: string(tr.Tier), Note: string(b)}
+	}
+	ui := Signals{Kind: TaskFeature, Files: 2, Touches: []Touch{TouchUI}}
+	cases := []struct {
+		name string
+		s    State
+		want bool
+	}{
+		{"untriaged run", state(), true},
+		{"ui small", state(note(Decide(ui))), false},
+		{"no ui small", state(note(Decide(Signals{Kind: TaskFeature, Files: 2}))), true},
+		{"full without ui", state(note(Full(Signals{Kind: TaskFeature, Files: 2}))), true},
+		{"full with ui", state(note(Full(ui))), false},
+		{"older run triaged before the step existed", state(Event{Kind: KindTriage, Name: "small", Note: `{"tier":"small","skip":["clarify"],"signals":{"kind":"feature","files":2}}`}), true},
+	}
+	for _, c := range cases {
+		if got := Skips(c.s, StepMockup); got != c.want {
+			t.Errorf("%s: Skips(mockup) = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if got := Recheck(Decide(ui), ui, PhaseImplement); slices.Contains(got.Skip, StepMockup) {
+		t.Errorf("recheck skipped the mockup of a ui run: %v", got.Skip)
 	}
 }

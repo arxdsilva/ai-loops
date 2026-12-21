@@ -16,6 +16,10 @@ import (
 // existed (AC-11). A change here means an ordinary run changed: its state,
 // its skipped steps, its next step or its refusals. Fix the code, not the
 // digest.
+//
+// The two triage digests were re-taken once for the ui touch and the mockup
+// step (a new skip-list entry and a ninth touch); the recorded-run digests
+// were not, because Skipped leaves the mockup out of a run without ui.
 
 const recordedRuns = "../../adapters/outbound/evalbox/testdata/runs"
 
@@ -112,7 +116,7 @@ func TestGolden_OrdinaryRunWithAdvisoryWordsIsUnchanged(t *testing.T) {
 	for i := range evs {
 		evs[i] = at(i, evs[i])
 	}
-	if got, want := digest(views(evs)...), "af28a1ec1c535ac0"; got != want {
+	if got, want := digest(views(evs)...), "85cac8866c9a6e2c"; got != want {
 		t.Errorf("digest %s, want %s", got, want)
 	}
 }
@@ -140,10 +144,10 @@ func TestGolden_TriageIsUnchangedWithoutTheSignal(t *testing.T) {
 			Recheck(t0, sig, PhaseImplement), Recheck(t0, grown, PhasePlan), Recheck(Full(sig), grown, PhaseQA),
 			Adjust(t0, []Step{StepQuality}, []Step{StepPlanner, StepSecurity}))
 	}
-	if got, want := digest(out...), "0bc0868362c0113c"; got != want {
+	if got, want := digest(out...), "64c75436dae71092"; got != want {
 		t.Errorf("digest %s, want %s", got, want)
 	}
-	if n := fmt.Sprint(len(sigs)); n != "2560" {
+	if n := fmt.Sprint(len(sigs)); n != "2880" {
 		t.Errorf("%s signal sets", n)
 	}
 }

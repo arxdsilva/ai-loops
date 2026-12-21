@@ -110,7 +110,7 @@ func TestRunTriageUsage(t *testing.T) {
 		{[]string{"run", "triage", "--files", "1"}, "--kind is required"},
 		{[]string{"run", "triage", "--kind", "typo"}, "--files N is required"},
 		{[]string{"run", "triage", "--kind", "chore", "--files", "1"}, "unknown kind"},
-		{[]string{"run", "triage", "--kind", "typo", "--files", "1", "--touches", "ui"}, "unknown touch"},
+		{[]string{"run", "triage", "--kind", "typo", "--files", "1", "--touches", "frontend"}, "unknown touch"},
 		{[]string{"run", "triage", "--kind", "typo", "--files", "1", "--skip", "gate", "--reason", "r"}, "never a step"},
 		{[]string{"run", "triage", "--recheck", "--files", "3"}, "needs an earlier triage"},
 		{[]string{"run", "triage", "extra"}, "usage"},
