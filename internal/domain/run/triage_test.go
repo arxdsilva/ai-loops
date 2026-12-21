@@ -128,6 +128,18 @@ func TestDecideSkips(t *testing.T) {
 			[]Step{StepResearchWeb, StepArchitect},
 		},
 		{
+			"a ui typo keeps the mockup and the manual proof",
+			Signals{Kind: TaskTypo, Files: 1, Touches: []Touch{TouchUI}},
+			[]Step{StepMockup, StepProductProof},
+			[]Step{StepPlanReview, StepArchitect},
+		},
+		{
+			"ui keeps the manual proof of a small refactor",
+			Signals{Kind: TaskRefactor, Files: 4, Touches: []Touch{TouchUI}},
+			[]Step{StepMockup, StepProductProof},
+			nil,
+		},
+		{
 			"ui keeps every step in a standard run",
 			Signals{Kind: TaskFeature, Files: 9, Touches: []Touch{TouchUI}},
 			Steps[:],
@@ -537,7 +549,7 @@ func TestMockupApprovalIsAlwaysHuman(t *testing.T) {
 	if got := PhaseRefusal(state(ask, ui), PhaseQA); got != "" {
 		t.Errorf("only implement waits for the mockup: %q", got)
 	}
-	if got := Next(state(ask, ui, phase(PhasePlan), verdict("plan", StatusApprove, 1))); !strings.Contains(got, "loops run decide --by user --topic mockup") {
+	if got := Next(state(ask, ui, phase(PhasePlan), verdict("plan", StatusApprove, 1))); !strings.Contains(got, `loops run decide --by user --topic mockup --note "<answer>"`) {
 		t.Errorf("Next = %q, want the approval command", got)
 	}
 }

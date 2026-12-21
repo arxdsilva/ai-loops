@@ -377,6 +377,9 @@ func skipsFor(t Tier, sig Signals) []Step {
 		keep[StepArchitect] = true // wave 0 owns the manifests and lockfiles
 	}
 	keep[StepMockup] = sig.has(TouchUI)
+	if sig.has(TouchUI) {
+		keep[StepProductProof] = true // the after screenshots need the running change
+	}
 	var out []Step
 	for _, st := range Steps {
 		if !keep[st] {
@@ -445,6 +448,12 @@ func Adjust(t Triage, keep, skip []Step) Triage {
 	return t
 }
 
+// Lists reports whether a step belongs in the triage's step lists: the
+// mockup only in a run that touches ui (WORKFLOW §2.8).
+func (t Triage) Lists(st Step) bool {
+	return st != StepMockup || t.Signals.has(TouchUI)
+}
+
 // Skips reports whether the run skips step st. Reflect comes back once the
 // run has a loop-back: a loop-back is a lesson worth a reflector. The mockup
 // runs only for a run that touches ui, whatever the triage skip list holds. An advisory
@@ -468,7 +477,7 @@ func Skips(s State, st Step) bool {
 func Skipped(s State) []Step {
 	var out []Step
 	for _, st := range Steps {
-		if st == StepMockup && !s.Triage.Signals.has(TouchUI) {
+		if !s.Triage.Lists(st) {
 			continue
 		}
 		if Skips(s, st) {

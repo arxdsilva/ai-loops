@@ -68,6 +68,33 @@ func TestRunTriage(t *testing.T) {
 	}
 }
 
+// A run without ui never lists the mockup step, in either list and with
+// --full too; a ui run shows it with the steps it runs (WORKFLOW §2.8).
+func TestRunTriageListsTheMockupOnlyWithUI(t *testing.T) {
+	e := rcSetup(t, "")
+	e.do("run", "start", "--title", "x")
+	for _, args := range [][]string{
+		{"--kind", "typo", "--files", "1"},
+		{"--kind", "feature", "--files", "9"},
+		{"--full"},
+	} {
+		e.out.Reset()
+		if e.do(append([]string{"run", "triage"}, args...)...) != 0 {
+			t.Fatalf("%v: %q", args, e.err)
+		}
+		if out := e.out.String(); strings.Contains(out, "mockup") {
+			t.Errorf("%v lists the mockup without ui:\n%s", args, out)
+		}
+	}
+	e.out.Reset()
+	if e.do("run", "triage", "--kind", "typo", "--files", "1", "--touches", "ui") != 0 {
+		t.Fatalf("ui: %q", e.err)
+	}
+	if out := e.out.String(); !strings.Contains(out, "planner, mockup, qa-verify, product-proof;") {
+		t.Errorf("ui run must list the mockup and the manual proof:\n%s", out)
+	}
+}
+
 func TestRunTriageOverridesAndFull(t *testing.T) {
 	e := rcSetup(t, "")
 	e.do("run", "start", "--title", "x")

@@ -251,7 +251,7 @@ func mockupNote(s State) string {
 	if Skips(s, StepMockup) {
 		return ""
 	}
-	return "make the mockup (loops:design: screenshots at desktop and phone width), show it to the user whatever the checkpoints say and record loops run decide --by user --topic mockup, then "
+	return "make the mockup (loops:design: screenshots at desktop and phone width), show it to the user whatever the checkpoints say and record loops run decide --by user --topic mockup --note \"<answer>\", then "
 }
 
 func nextPlan(s State) string {

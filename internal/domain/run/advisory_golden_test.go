@@ -17,8 +17,9 @@ import (
 // its skipped steps, its next step or its refusals. Fix the code, not the
 // digest.
 //
-// The two triage digests were re-taken once for the ui touch and the mockup
-// step (a new skip-list entry and a ninth touch); the recorded-run digests
+// The two triage digests were re-taken for the ui touch and the mockup step
+// (a new skip-list entry and a ninth touch), and the triage digest again when
+// ui began to keep product-proof (only ui signal sets change); the recorded-run digests
 // were not, because Skipped leaves the mockup out of a run without ui.
 
 const recordedRuns = "../../adapters/outbound/evalbox/testdata/runs"
@@ -144,7 +145,7 @@ func TestGolden_TriageIsUnchangedWithoutTheSignal(t *testing.T) {
 			Recheck(t0, sig, PhaseImplement), Recheck(t0, grown, PhasePlan), Recheck(Full(sig), grown, PhaseQA),
 			Adjust(t0, []Step{StepQuality}, []Step{StepPlanner, StepSecurity}))
 	}
-	if got, want := digest(out...), "64c75436dae71092"; got != want {
+	if got, want := digest(out...), "27c3898cd16cd0bf"; got != want {
 		t.Errorf("digest %s, want %s", got, want)
 	}
 	if n := fmt.Sprint(len(sigs)); n != "2880" {

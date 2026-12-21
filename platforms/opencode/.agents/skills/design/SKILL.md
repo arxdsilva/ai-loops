@@ -26,7 +26,7 @@ The place in the run is `specs/WORKFLOW.md §2.8` (triage step `mockup`, touch `
 0. **Tools.** Pick the screenshot tool as the Tools section says and name it.
 1. **Brief.** Write `$RUN/research/design.md`: the subject, the audience, the one job of the screen, the ACs it serves and the states it must handle (empty, long title, missing image, error). At most 20 lines.
 2. **Token plan.** In the same file, list the existing tokens and components the change reuses, as `name: value (file:line)`. List each new one with its reason, or write `none`.
-3. **Before.** When the screen already exists, capture it from the unchanged code (step 5, same sizes) as `proofs/ui/AC-<n>-before-{desktop,phone}.png`.
+3. **Before.** When the screen already exists, capture it from the unchanged code (step 5, same sizes) as `proofs/ui/AC-<n>-<screen>-before-{desktop,phone}.png`, `<screen>` as in `mockups/<screen>/`, so two screens of one AC never share a file. A new screen has no before pair.
 4. **Mockup.** Write static HTML in `$RUN/mockups/<screen>/index.html` that links the project's stylesheet and shows the new layout with real content and each state from the brief. Variants (at most 2) sit side by side as `a.html` and `b.html`; name your pick in one sentence.
 5. **Capture.** With Playwright (the browser tools of the session, or `npx playwright screenshot`), save `$RUN/mockups/<screen>/{desktop,phone}.png` at 1280 px and 390 px wide, full page. Look at each image; a file that exists proves nothing. No screenshot tool after the Tools section's steps: the fallback there applies. Never skip the self-critique, and the approval still needs a human looking at whatever there is to see, such as the HTML file.
 6. **Self-critique.** Check every item against the screenshots; each is passed or listed as open with a one-line fix:
@@ -37,7 +37,7 @@ The place in the run is `specs/WORKFLOW.md §2.8` (triage step `mockup`, touch `
    - wrapping: long titles, long words and numbers wrap or truncate on purpose at 390 px, with no horizontal scroll;
    - states: empty, long-title, missing-image and error are shown, not assumed;
    - consistency: spacing, radius and type match the neighbouring screens.
-7. **Hand over.** Tell the lead the mockup path, the two screenshots and the open points. The lead shows them to the user, always, whatever the checkpoints say (WORKFLOW §2.2): the approval is human and never the lead's decision. The user approves or asks for changes, and a change is a new mockup, not a code edit. Record the answer with `loops run decide --by user --topic mockup`; `loops run phase implement` refuses without it. An unattended backlog lane cannot ask: it records `needs-human` and ends `abandoned` (BACKLOG §4).
+7. **Hand over.** Tell the lead the mockup path, the two screenshots and the open points. The lead shows them to the user, always, whatever the checkpoints say (WORKFLOW §2.2): the approval is human and never the lead's decision. The user approves or asks for changes, and a change is a new mockup, not a code edit. Record the answer with `loops run decide --by user --topic mockup --note "<answer>"`; `loops run phase implement` refuses without it. An unattended backlog lane cannot ask: it records `needs-human` and ends `abandoned` (BACKLOG §4).
 
 ## Accessibility floor
 
@@ -49,7 +49,7 @@ The place in the run is `specs/WORKFLOW.md §2.8` (triage step `mockup`, touch `
 
 ## After implement
 
-The `product-reviewer` takes the same screenshots of the changed build with the same sizes, saves them as `proofs/ui/AC-<n>-after-{desktop,phone}.png`, and shows each before and after pair side by side in `pr.md` (`agents/product-reviewer.md`). A difference from the approved mockup is named in the PR body, with the file path.
+The `product-reviewer` takes the same screenshots of the changed build with the same sizes, saves them as `proofs/ui/AC-<n>-<screen>-after-{desktop,phone}.png`, and shows each before and after pair side by side in `pr.md`, linked from where WORKFLOW §2.5 step 3 publishes them (`agents/product-reviewer.md`). A new screen's before cells say `new screen`. A difference from the approved mockup is named in the PR body, with the file path.
 
 ## Tools
 
@@ -64,7 +64,7 @@ Step 5 needs a tool that opens a page and saves a screenshot. In priority order:
 
 Rules:
 - Before step 1, check which of rows 1 and 2 exist and say which one the run uses (`loops run decide --topic design --note "screenshots: <tool>"`).
-- None exists: ask the user whether to install row 2, naming the command and what it downloads. Install only after a yes. On no, continue with the fallback: the HTML mockup the user opens themselves, and record that in the decision. The approval (step 7) is still required.
+- None exists: ask the user whether to install row 2, naming the command and what it downloads. Install only after a yes. On no, continue with the fallback: the HTML mockup the user opens themselves, recorded as `loops run decide --topic design --note "screenshots: none, <reason>"`. That decision stands in for every screenshot of the run: the product-reviewer takes none either and the PR says so (WORKFLOW §2.5 step 3). The approval (step 7) is still required.
 - An unattended backlog lane never installs and never asks: it records the missing tool in its `needs-human` note (BACKLOG §4).
 
 ## Optional inspiration
@@ -73,4 +73,4 @@ Anthropic's `frontend-design` skill (Apache-2.0, `anthropics/skills`) is a good 
 
 ## Done when
 
-`research/design.md`, the mockup and both screenshots exist, every critique item is passed or listed as open, and the user's approval is recorded.
+`research/design.md`, the mockup and both screenshots exist (or the `design` decision says `screenshots: none`), every critique item is passed or listed as open, and the user's approval is recorded.
