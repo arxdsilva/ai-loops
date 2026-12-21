@@ -1,6 +1,6 @@
 # Roles
 
-Each role is a plugin agent in `agents/<role>.md`, spawned as `loops:<role>` on Claude Code and through each platform's own mechanism elsewhere (`skills/work/platforms/<platform>.md`, `specs/PLATFORMS.md §4`). Its frontmatter `model` is the default tier. The lead passes `model` only to escalate a role (WORKFLOW §4) or under `--models=cheap`. A guard test keeps this table in sync with the agents' frontmatter.
+Each role is a plugin agent in `agents/<role>.md`, spawned as `loops:<role>` on Claude Code and through each platform's own mechanism elsewhere (`skills/work/platforms/<platform>.md`, `specs/PLATFORMS.md §4`). Its frontmatter `model` is the default tier. The lead passes `model` only to escalate a role (WORKFLOW §4) or under `--models=cheap`. The model guard reads each agent's frontmatter, so keep this table's Model and Edits-code columns equal to it.
 
 The "Owns (default)" column is the default scope, written for the layer homes of `specs/ARCHITECTURE.md §4` (Go paths shown; each language's tree is in `skills/lang-<id>/architecture.md`). The plan narrows it per agent with explicit globs, and every implementer's file ownership is disjoint from every other implementer's.
 
@@ -11,6 +11,9 @@ The "Owns (default)" column is the default scope, written for the layer homes of
 | code-researcher | research | haiku | no | `research/code.md`, `research/language.json` | `loops lang detect --write`; grep, find, ranged Read, LSP; memory query | Edit the repo, judge correctness |
 | planner | plan | opus | no | `plan.v<N>.md` | Read the briefs and repo; write the plan | Edit code |
 | plan-reviewer | plan | opus | no | `plan-review.r<N>.md` | Read; write the review | Edit the plan or code |
+| ui-researcher | research | sonnet | no | `research/ui.md` | WebSearch, WebFetch; map screens and CSS; only when `loops run step mockup` prints run | Edit the repo |
+| ui-planner | plan | opus | no | `research/design.md`, `mockups/**`, `proofs/ui/AC-<n>-<screen>-before-*` | Read; load `loops:design`; write the UI plan, mockup and before screenshots in the run dir | Edit code or the stylesheet |
+| ui-reviewer | plan | opus | no | `ui-review*.r<N>.md` | Read; review the mockup through one lens | Edit the mockup, the plan or code |
 | architect | implement (wave 0) | opus | yes | Interfaces and ports, typed commands and DTOs, stubs, the composition root (`cmd/**`, `internal/compose/**`), Makefile; manifests, lockfiles and CI when no `<id>-engineer` is in wave 0 | Add dependencies (Go: `go get`, `go mod tidy`); shared config | Implement behaviour beyond stubs |
 | domain-engineer | implement | sonnet | yes | `internal/domain/**` | Pure rules, entities, value objects, domain services and their tests | Import adapters, application, the pack's `forbidden_in_domain`, third-party code; the pack's `impure_calls` (wall clock, global RNG, spawning work) |
 | application-engineer | implement | sonnet | yes | `internal/application/**` | Use cases, orchestration, consumer-owned ports, and their tests with fakes | Import adapters; put business rules here |
@@ -92,6 +95,6 @@ Escalate one tier after two failed QA rounds (WORKFLOW §4). Never start higher 
 
 **When a model isn't available.** The tier is a preference, not a hard requirement (WORKFLOW §3a).
 - If the platform rejects a role's model (not available on the user's plan, not enabled, or over capacity), re-spawn the same role with the best model the user does have.
-- **Reasoning roles** (planner, plan-reviewer, architect, and any escalated role, including a product lane the plan runs on opus) take the strongest reasoning model available: opus, then sonnet, then the session model, or the platform's equivalent.
+- **Reasoning roles** (planner, plan-reviewer, ui-planner, ui-reviewer, architect, and any escalated role, including a product lane the plan runs on opus) take the strongest reasoning model available: opus, then sonnet, then the session model, or the platform's equivalent.
 - **Other roles** step down one tier at a time.
 - Never stop the run because a preferred model is missing.

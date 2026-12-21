@@ -137,3 +137,19 @@ func TestCheckWrite_ReflectorAndContainment(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckWriteUIRoles(t *testing.T) {
+	const (
+		projectDir = "/repo"
+		runDir     = "/repo/.loops/runs/r1"
+	)
+	for _, role := range []string{"ui-researcher", "ui-planner", "ui-reviewer"} {
+		wantDeny := fmt.Sprintf("write_guard: role %s is read-only and may only write inside the run directory", role)
+		if got := guard.CheckWrite(role, filepath.Join(runDir, "mockups", "x", "index.html"), runDir, projectDir); got != "" {
+			t.Errorf("%s inside run dir denied: %q", role, got)
+		}
+		if got := guard.CheckWrite("loops:"+role, filepath.Join(projectDir, "static", "css", "a.css"), runDir, projectDir); got != wantDeny {
+			t.Errorf("%s outside run dir = %q, want %q", role, got, wantDeny)
+		}
+	}
+}

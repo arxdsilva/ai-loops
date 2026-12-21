@@ -136,7 +136,7 @@ func Fold(events []Event) State {
 			s.Outcome = e.Status
 		}
 	}
-	s.PlanRounds = planRounds(s.Verdicts)
+	s.PlanRounds = roundsOf(s.Verdicts, "plan")
 	laneQA(&s)
 	ck.apply(&s)
 	atk.apply(&s)
@@ -167,10 +167,10 @@ func foldTokens(s *State, l *Lane, tokens int64) {
 	s.PhaseTokens[p] += delta
 }
 
-func planRounds(vs []VerdictInfo) int {
+func roundsOf(vs []VerdictInfo, name string) int {
 	n := 0
 	for _, v := range vs {
-		if v.Name == "plan" && (v.Status == StatusChanges || v.Status == StatusApprove) {
+		if v.Name == name && (v.Status == StatusChanges || v.Status == StatusApprove) {
 			n++
 		}
 	}

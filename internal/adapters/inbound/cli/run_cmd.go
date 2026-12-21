@@ -44,7 +44,7 @@ func parseFlagsAnywhere(fs *flag.FlagSet, args []string) ([]string, error) {
 // exits 1 (env prints nothing and exits 0).
 func (a *App) cmdRun(ctx context.Context, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(a.Err, "usage: loops run start|phase|event|label|loopback|verdict|ingest|override|ask|checkpoint|decide|brief|triage|step|end|dir|env|clean …")
+		fmt.Fprintln(a.Err, "usage: loops run start|phase|event|label|loopback|verdict|ingest|override|ask|checkpoint|decide|brief|triage|step|ui-check|end|dir|env|clean …")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -77,6 +77,8 @@ func (a *App) cmdRun(ctx context.Context, args []string) int {
 		return leadCmd{a}.triage(ctx, rest)
 	case "step":
 		return leadCmd{a}.step(ctx, rest)
+	case "ui-check":
+		return a.runUICheck(ctx, rest)
 	case "end":
 		return a.runEnd(ctx, rest)
 	case "dir":
@@ -229,6 +231,11 @@ func (a *App) runEvent(ctx context.Context, args []string) int {
 	}
 	if code := a.advisoryEvent(ctx, e.Kind); code != 0 {
 		return code
+	}
+	if e.Kind == run.KindPR && !strings.EqualFold(a.env("LOOPS_GATE"), "off") {
+		if code := a.uiPRGate(ctx); code != 0 {
+			return code
+		}
 	}
 	if *ok != "" {
 		b, err := strconv.ParseBool(*ok)
@@ -433,6 +440,9 @@ func (a *App) endGate(ctx context.Context, outcome string) int {
 	}
 	if off {
 		return 0
+	}
+	if reason := a.uiReasonFor(ctx, st); reason != "" {
+		return a.uiRefuse(ctx, "run end", reason)
 	}
 	reason := run.EndReason(st)
 	if reason == "" {

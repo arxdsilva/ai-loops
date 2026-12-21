@@ -49,6 +49,9 @@ var cursorBackground = map[string]bool{
 	"bypass-tester":        true,
 	"product-reviewer":     false,
 	"reflector":            false,
+	"ui-researcher":        true,
+	"ui-planner":           false,
+	"ui-reviewer":          false,
 	// Language roles (agents/<id>-engineer.md): wave 0 toolchain lanes
 	// and language-level implementation lanes.
 	"python-engineer":     true,

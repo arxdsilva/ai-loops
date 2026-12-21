@@ -489,6 +489,9 @@ func Skipped(s State) []Step {
 
 // researchSkipped reports whether triage skipped every researcher agent.
 func researchSkipped(s State) bool {
+	if !Skips(s, StepMockup) {
+		return false
+	}
 	for _, st := range researchAgents {
 		if !Skips(s, st) {
 			return false
