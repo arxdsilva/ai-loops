@@ -408,8 +408,8 @@ func TestNextFollowsTriage(t *testing.T) {
 		{"clarify-research after research", state(tri(Signals{Kind: TaskBugfix, Files: 2, ClarifyResearch: true}), phase(PhaseResearch)), "clarify again with the briefs (loops:clarify, research session)"},
 		{"trivial plan", state(tri(trivial), phase(PhasePlan)), "write a short plan.v1.md yourself"},
 		{"small plan", state(tri(small), phase(PhasePlan)), "triage skipped the plan-reviewer"},
-		{"ui plan names the mockup", state(tri(Signals{Kind: TaskFeature, Files: 2, Touches: []Touch{TouchUI}}), phase(PhasePlan)), "make the mockup (loops:design"},
-		{"ui approved plan names the mockup", state(tri(Signals{Kind: TaskFeature, Files: 9, Touches: []Touch{TouchUI}}), phase(PhasePlan), verdict("plan", StatusApprove, 1)), "make the mockup (loops:design"},
+		{"ui plan names the mockup", state(tri(Signals{Kind: TaskFeature, Files: 2, Touches: []Touch{TouchUI}}), phase(PhasePlan)), "spawn the ui-planner (loops:design"},
+		{"ui approved plan names the mockup", state(tri(Signals{Kind: TaskFeature, Files: 9, Touches: []Touch{TouchUI}}), phase(PhasePlan), verdict("plan", StatusApprove, 1)), "spawn the ui-planner (loops:design"},
 		{"implement asks for a recheck", state(tri(small), phase(PhaseImplement)), "loops run triage --recheck"},
 		{"implement after recheck", state(rechecked(small), phase(PhaseImplement)), "enter qa and verify each report"},
 		{"small qa", state(tri(small), phase(PhaseQA)), "when the last lane reports, run loops gate"},
@@ -514,7 +514,7 @@ func TestMockupApprovalIsAlwaysHuman(t *testing.T) {
 	}
 	ui := tri(Signals{Kind: TaskFeature, Files: 2, Touches: []Touch{TouchUI}})
 	plain := tri(Signals{Kind: TaskFeature, Files: 2})
-	ask := Event{Kind: KindAsk, Note: "none"}
+	ask := Event{Kind: KindAsk, Note: "plan"}
 	user := Event{Kind: KindDecision, From: ByUser, Name: "mockup", Note: "approved"}
 	lead := Event{Kind: KindDecision, From: ByLead, Name: "mockup", Note: "looks fine"}
 	otherUser := Event{Kind: KindDecision, From: ByUser, Name: "plan", Note: "approved"}
@@ -523,10 +523,10 @@ func TestMockupApprovalIsAlwaysHuman(t *testing.T) {
 		s       State
 		pending bool
 	}{
-		{"ui, no approval, ask none", state(ask, ui, phase(PhasePlan)), true},
-		{"ui approved by the user", state(ui, user), false},
-		{"the lead cannot approve", state(ui, lead), true},
-		{"a user decision on another topic is not approval", state(ui, otherUser), true},
+		{"ui, no approval, ask plan", state(ask, ui, phase(PhasePlan)), true},
+		{"ui approved by the user", state(ask, ui, user), false},
+		{"the lead cannot approve", state(ask, ui, lead), true},
+		{"a user decision on another topic is not approval", state(ask, ui, otherUser), true},
 		{"no ui", state(plain), false},
 		{"untriaged run already past intake", state(phase(PhaseImplement)), false},
 	}
@@ -539,7 +539,7 @@ func TestMockupApprovalIsAlwaysHuman(t *testing.T) {
 			t.Errorf("%s: refusal = %q", c.name, refusal)
 		}
 		if c.pending {
-			for _, want := range []string{"loops run decide --by user --topic mockup", "needs-human", "abandoned"} {
+			for _, want := range []string{"loops run decide --by user --topic mockup", "opted into the plan checkpoint"} {
 				if !strings.Contains(refusal, want) {
 					t.Errorf("%s: refusal %q lacks %q", c.name, refusal, want)
 				}
@@ -549,7 +549,7 @@ func TestMockupApprovalIsAlwaysHuman(t *testing.T) {
 	if got := PhaseRefusal(state(ask, ui), PhaseQA); got != "" {
 		t.Errorf("only implement waits for the mockup: %q", got)
 	}
-	if got := Next(state(ask, ui, phase(PhasePlan), verdict("plan", StatusApprove, 1))); !strings.Contains(got, `loops run decide --by user --topic mockup --note "<answer>"`) {
+	if got := Next(state(ask, ui, phase(PhasePlan), verdict("plan", StatusApprove, 1), verdict("ui", StatusApprove, 1))); !strings.Contains(got, `loops run decide --by user --topic mockup --note "<answer>"`) {
 		t.Errorf("Next = %q, want the approval command", got)
 	}
 }

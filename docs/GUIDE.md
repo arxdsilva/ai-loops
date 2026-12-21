@@ -307,8 +307,8 @@ Each scenario gets a fresh git repo in your temp directory: the fixture is commi
 ```
 /loops:work #123
   0 intake    ticket → ticket.md (GitHub · GitLab · Jira · Linear · free text) → charter.md (scope) + checkpoints
-  1 research  web ∥ practices ∥ code researchers; loops hw   (ai-memory first; loops lang detect)
-  2 plan      planner (opus) ⇄ plan-reviewer (opus)   [+ your approval with --ask plan]
+  1 research  web ∥ practices ∥ code researchers (+ ui-researcher on a ui change); loops hw   (ai-memory first; loops lang detect)
+  2 plan      planner (opus) ⇄ plan-reviewer (opus); on a ui change then ui-planner ⇄ ui-reviewer   [+ your approval with --ask plan]
   3 implement architect + <lang>-engineer (contract, toolchain, wave 0) → role engineers in parallel waves
   4 qa        a qa-verifier per engineer checks every claim ⇄ sends failures back with a repro
   5 product   product-reviewer tests every acceptance criteria by hand → proofs → PR/MR

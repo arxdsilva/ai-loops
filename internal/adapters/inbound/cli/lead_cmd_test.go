@@ -144,10 +144,13 @@ func TestRunBriefIsClean(t *testing.T) {
 func TestRunCheckpointPlanAsksForAMockup(t *testing.T) {
 	e := rcSetup(t, "")
 	e.do("run", "start", "--title", "x")
-	e.do("run", "ask", "none")
 	e.do("run", "triage", "--kind", "feature", "--files", "2", "--touches", "ui")
+	if e.do("run", "checkpoint", "plan") != 0 || strings.TrimSpace(e.out.String()) != "auto" {
+		t.Errorf("ui without an ask: checkpoint plan = %q, want auto", e.out)
+	}
+	e.do("run", "ask", "plan")
 	if e.do("run", "checkpoint", "plan") != 0 || strings.TrimSpace(e.out.String()) != "ask" {
-		t.Errorf("ui with ask none: checkpoint plan = %q, want ask", e.out)
+		t.Errorf("ui with ask plan: checkpoint plan = %q, want ask", e.out)
 	}
 	if e.do("run", "checkpoint", "qa") != 0 || strings.TrimSpace(e.out.String()) != "auto" {
 		t.Errorf("only plan asks: %q", e.out)
@@ -156,9 +159,6 @@ func TestRunCheckpointPlanAsksForAMockup(t *testing.T) {
 		t.Errorf("implement must be refused with the fix: %q", e.err)
 	}
 	e.do("run", "decide", "--by", "user", "--topic", "mockup", "--note", "approved")
-	if e.do("run", "checkpoint", "plan") != 0 || strings.TrimSpace(e.out.String()) != "auto" {
-		t.Errorf("after approval: checkpoint plan = %q, want auto", e.out)
-	}
 	if e.do("run", "phase", "implement") != 0 {
 		t.Errorf("implement after approval: %q", e.err)
 	}

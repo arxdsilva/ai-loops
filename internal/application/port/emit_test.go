@@ -198,6 +198,7 @@ func TestCursorAgents(t *testing.T) {
 // every other role runs in a parallel wave, in background.
 var cursorBlocking = map[string]bool{
 	"planner": true, "plan-reviewer": true, "architect": true, "product-reviewer": true, "reflector": true,
+	"ui-planner": true, "ui-reviewer": true,
 }
 
 func TestCursorBackgroundTable(t *testing.T) {

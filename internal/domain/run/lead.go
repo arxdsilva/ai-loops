@@ -88,14 +88,14 @@ func FormatAsk(ps []Phase) string {
 }
 
 // MockupPending reports whether the run must still show its mockup to the
-// user: the triage kept the mockup step (touch ui) and no decision by the user
-// on the topic mockup is recorded. The lead's own decision never counts.
+// user: the triage kept the mockup step (touch ui), the user opted into the
+// plan checkpoint and no decision by the user on the topic mockup is recorded. The lead's own decision never counts.
 func MockupPending(s State) bool {
-	if Skips(s, StepMockup) {
+	if Skips(s, StepMockup) || !Asks(s, PhasePlan) {
 		return false
 	}
 	for _, d := range s.Decisions {
-		if d.By == ByUser && d.Topic == "mockup" {
+		if d.By == ByUser && d.Topic == TopicMockup {
 			return false
 		}
 	}
@@ -118,6 +118,9 @@ func OpenFailures(s State) []VerdictInfo {
 	}
 	var out []VerdictInfo
 	for _, n := range order {
+		if n == VerdictUI {
+			continue
+		}
 		if v := latest[n]; v.Status == StatusFailed || v.Status == StatusChanges {
 			out = append(out, v)
 		}
@@ -209,6 +212,16 @@ func nextResearch(s State) string {
 	if n < len(researchAgents) {
 		out = fmt.Sprintf("when the %d researcher brief(s) triage kept exist", n)
 	}
+	if !Skips(s, StepMockup) {
+		switch {
+		case n == len(researchAgents):
+			out = "when the three researcher briefs and the ui-researcher's research/ui.md exist"
+		case n > 0:
+			out = fmt.Sprintf("when the %d researcher brief(s) triage kept and the ui-researcher's research/ui.md exist", n)
+		default:
+			out = "when the ui-researcher's research/ui.md exists"
+		}
+	}
 	if !Skips(s, StepResearchHardware) {
 		out = "run loops hw --write yourself; " + out
 	}
@@ -223,7 +236,7 @@ func nextResearch(s State) string {
 // pays for the full workflow; runs already past intake are never refused.
 func PhaseRefusal(s State, to Phase) string {
 	if to == PhaseImplement && MockupPending(s) {
-		return "the mockup needs the user's approval before implement, whatever the checkpoints say (WORKFLOW §2.8): show the screenshots and, once the user approves, record loops run decide --by user --topic mockup --note \"<answer>\". In a backlog lane, nobody answers: record loops run decide --topic needs-human --note \"mockup awaiting approval: <paths>\" and end with loops run end --outcome abandoned (BACKLOG §4)"
+		return "the user opted into the plan checkpoint, so the mockup needs their approval before implement (WORKFLOW §2.2): show the mockup and the before screenshots and record loops run decide --by user --topic mockup --note \"<answer>\""
 	}
 	if s.Triage.Tier != "" || to.Index() <= PhaseIntake.Index() || s.Phase.Index() > PhaseIntake.Index() {
 		return ""
@@ -241,6 +254,9 @@ func nextProduct(s State, open []VerdictInfo) string {
 	if s.PR != "" {
 		return "the PR is open: enter reflect" + gateSuffix(s, PhaseProduct)
 	}
+	if Skips(s, StepProductProof) && UIProofsRequired(s) {
+		return "triage skipped the manual proof: take the after screenshots (proofs/ui/, skills/design), write pr.md mapping each AC to its test or gate evidence with the mockup and the before/after pairs, run loops run ui-check, then branch, commit, push and open the PR yourself" + gateSuffix(s, PhaseProduct)
+	}
 	if Skips(s, StepProductProof) {
 		return "triage skipped the manual proof: write pr.md mapping each AC to its test or gate evidence, then branch, commit, push and open the PR yourself" + gateSuffix(s, PhaseProduct)
 	}
@@ -251,28 +267,94 @@ func mockupNote(s State) string {
 	if Skips(s, StepMockup) {
 		return ""
 	}
-	return "make the mockup (loops:design: screenshots at desktop and phone width), show it to the user whatever the checkpoints say and record loops run decide --by user --topic mockup --note \"<answer>\", then "
+	r := "the ui-reviewer (both lenses)"
+	if UIReviewers(s) == 2 {
+		r = "the 2 ui-reviewers (visual/consistency, UX/accessibility)"
+	}
+	return "spawn the ui-planner (loops:design: research/design.md, the mockup, the before screenshots), then " + r + " against research/ui.md (WORKFLOW §2.2), then "
 }
 
-func nextPlan(s State) string {
+// latestStatus is the status of the latest verdict named name, "" when none.
+func latestStatus(s State, name string) string {
 	last := ""
 	for _, v := range s.Verdicts {
-		if v.Name == "plan" {
+		if v.Name == name {
 			last = v.Status
 		}
 	}
+	return last
+}
+
+// hasDecision reports whether a decision on topic is recorded.
+func hasDecision(s State, topic string) bool {
+	for _, d := range s.Decisions {
+		if d.Topic == topic {
+			return true
+		}
+	}
+	return false
+}
+
+// exhaustedText is the step once review rounds ran out: ask the user when the
+// plan checkpoint is on, else rule yourself.
+func exhaustedText(s State, ask, rule string) string {
+	if Asks(s, PhasePlan) {
+		return ask
+	}
+	return rule
+}
+
+// nextUI is the lead's next step once the ui reviews have started.
+func nextUI(s State) string {
+	n := UIRounds(s)
+	done := latestStatus(s, VerdictUI) == StatusApprove
+	if !done && n >= MaxPlanRounds {
+		if !hasDecision(s, TopicUIReview) {
+			return exhaustedText(s,
+				"ui rounds exhausted: ask the user about the open ui items",
+				"ui rounds exhausted: rule on each open ui item yourself, preferring the choice cheapest to redo (loops run decide --topic ui-review)")
+		}
+		done = true
+	}
+	if !done {
+		return fmt.Sprintf("send the round %d ui review(s) back to the same ui-planner (ui round %d of %d)", n, n+1, MaxPlanRounds)
+	}
+	if MockupPending(s) {
+		return "the ui track is done: the user opted into the plan checkpoint, so show them the mockup and the before screenshots and record loops run decide --by user --topic mockup --note \"<answer>\", then extract the lanes and enter implement" + gateSuffix(s, PhasePlan)
+	}
+	return "the ui track is done: extract the lanes and enter implement" + gateSuffix(s, PhasePlan)
+}
+
+// planExhausted is the step once the plan rounds ran out.
+func planExhausted(s State) string {
+	out := exhaustedText(s,
+		"plan rounds exhausted: ask the user about the open blocking items",
+		"plan rounds exhausted: rule on each open blocking item yourself (loops run decide), then have the planner apply the rulings")
+	if !Skips(s, StepMockup) {
+		out += "; then " + mockupNote(s) + "extract the lanes and enter implement"
+	}
+	return out
+}
+
+func nextPlan(s State) string {
+	if !Skips(s, StepMockup) && UIRounds(s) > 0 {
+		return nextUI(s)
+	}
+	last := latestStatus(s, "plan")
+	ui := !Skips(s, StepMockup)
 	switch {
 	case last == StatusApprove:
 		return "the plan is approved: " + mockupNote(s) + "extract the lanes and enter implement" + gateSuffix(s, PhasePlan)
 	case last == StatusChanges && s.PlanRounds >= MaxPlanRounds:
-		if Asks(s, PhasePlan) {
-			return "plan rounds exhausted: ask the user about the open blocking items"
-		}
-		return "plan rounds exhausted: rule on each open blocking item yourself (loops run decide), then have the planner apply the rulings"
+		return planExhausted(s)
 	case last == StatusChanges:
 		return fmt.Sprintf("send plan-review.r%d.md back to the same planner (round %d of %d)", s.PlanRounds, s.PlanRounds+1, MaxPlanRounds)
 	case Skips(s, StepPlanner):
-		return "triage skipped the planner: write a short plan.v1.md yourself (one lane per AC), run loops plan check on it, " + mockupNote(s) + "then enter implement" + gateSuffix(s, PhasePlan)
+		out := "triage skipped the planner: write a short plan.v1.md yourself (one lane per AC), run loops plan check on it, " + mockupNote(s)
+		if ui {
+			return out + "enter implement" + gateSuffix(s, PhasePlan)
+		}
+		return out + "then enter implement" + gateSuffix(s, PhasePlan)
 	case Skips(s, StepPlanReview):
 		return "spawn the planner (triage skipped the plan-reviewer); when plan.v1.md passes loops plan check, " + mockupNote(s) + "enter implement" + gateSuffix(s, PhasePlan)
 	}

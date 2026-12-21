@@ -16,6 +16,9 @@ var readOnlyRoles = map[string]bool{
 	"qa-verifier":          true,
 	"reflector":            true,
 	"security-reviewer":    true,
+	"ui-planner":           true,
+	"ui-researcher":        true,
+	"ui-reviewer":          true,
 	"web-researcher":       true,
 }
 

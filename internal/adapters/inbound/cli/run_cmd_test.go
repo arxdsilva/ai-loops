@@ -17,8 +17,9 @@ import (
 )
 
 type rcLog struct {
-	m   map[string][]run.Event
-	dir string
+	m       map[string][]run.Event
+	dir     string
+	loadErr error
 }
 
 func (l *rcLog) Append(_ context.Context, id string, e run.Event) error {
@@ -32,8 +33,13 @@ func (l *rcLog) Create(_ context.Context, id string) error {
 	l.m[id] = nil
 	return nil
 }
-func (l *rcLog) Load(_ context.Context, id string) ([]run.Event, error) { return l.m[id], nil }
-func (l *rcLog) Dir(id string) string                                   { return filepath.Join(l.dir, id) }
+func (l *rcLog) Load(_ context.Context, id string) ([]run.Event, error) {
+	if l.loadErr != nil {
+		return nil, l.loadErr
+	}
+	return l.m[id], nil
+}
+func (l *rcLog) Dir(id string) string { return filepath.Join(l.dir, id) }
 
 type rcPtr struct{ id string }
 
