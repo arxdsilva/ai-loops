@@ -158,13 +158,17 @@ func mergeTouches(a, b []run.Touch) []run.Touch {
 
 func printTriage(a *App, t run.Triage) {
 	fmt.Fprintf(a.Out, "triage: %s (%s)\n", t.Label(), t.Signals)
-	fmt.Fprintf(a.Out, "skip: %s\n", run.JoinSteps(t.Skip))
-	var runs []run.Step
+	var skips, runs []run.Step
 	for _, st := range run.Steps {
-		if !slices.Contains(t.Skip, st) {
+		switch {
+		case !t.Lists(st):
+		case slices.Contains(t.Skip, st):
+			skips = append(skips, st)
+		default:
 			runs = append(runs, st)
 		}
 	}
+	fmt.Fprintf(a.Out, "skip: %s\n", run.JoinSteps(skips))
 	fmt.Fprintf(a.Out, "run: %s; loops gate always\n", run.JoinSteps(runs))
 }
 

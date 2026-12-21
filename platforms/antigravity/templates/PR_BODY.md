@@ -34,5 +34,13 @@ New-code coverage: <X>% (min 70%), tests run under each pack's race policy
 
 </details>
 
+<!-- With touch `ui`: one table per changed screen, the pairs from proofs/ui/, side by side, linked by the published URLs (WORKFLOW §2.5 step 3), never by run-dir paths. A new screen's Before cells say `new screen`. No screenshot tool: replace the tables with `No screenshots: <reason>`. -->
+**<screen>**
+
+| | Before | After |
+|---|---|---|
+| Desktop | ![before desktop](<url>/AC-<n>-<screen>-before-desktop.png) | ![after desktop](<url>/AC-<n>-<screen>-after-desktop.png) |
+| Phone | ![before phone](<url>/AC-<n>-<screen>-before-phone.png) | ![after phone](<url>/AC-<n>-<screen>-after-phone.png) |
+
 Run report: report.html (attached in run dir)
 ```

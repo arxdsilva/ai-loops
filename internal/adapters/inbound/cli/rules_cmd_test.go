@@ -109,7 +109,7 @@ func TestTriageUsesTheRulesCache(t *testing.T) {
 	tree["AGENTS.md"] = "use spaces"
 	e.do("run", "start", "--title", "three")
 	e.do("run", "triage", "--kind", "feature", "--files", "9")
-	if tr := e.lastTriage(t); tr.Signals.RulesCached || len(tr.Skip) != 0 {
+	if tr := e.lastTriage(t); tr.Signals.RulesCached || len(tr.Skip) != 1 || tr.Skip[0] != run.StepMockup {
 		t.Errorf("changed rules recorded %+v", tr)
 	}
 	if _, ok := e.runFile(t, "research/practices.md"); ok {

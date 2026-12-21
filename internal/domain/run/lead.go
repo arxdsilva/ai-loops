@@ -87,6 +87,21 @@ func FormatAsk(ps []Phase) string {
 	return strings.Join(ss, ",")
 }
 
+// MockupPending reports whether the run must still show its mockup to the
+// user: the triage kept the mockup step (touch ui) and no decision by the user
+// on the topic mockup is recorded. The lead's own decision never counts.
+func MockupPending(s State) bool {
+	if Skips(s, StepMockup) {
+		return false
+	}
+	for _, d := range s.Decisions {
+		if d.By == ByUser && d.Topic == "mockup" {
+			return false
+		}
+	}
+	return true
+}
+
 // Asks reports whether the lead stops for the user at phase p.
 func Asks(s State, p Phase) bool { return slices.Contains(s.Ask, p) }
 
@@ -207,6 +222,9 @@ func nextResearch(s State) string {
 // leaves intake only once it is triaged (WORKFLOW §2.8), so no run silently
 // pays for the full workflow; runs already past intake are never refused.
 func PhaseRefusal(s State, to Phase) string {
+	if to == PhaseImplement && MockupPending(s) {
+		return "the mockup needs the user's approval before implement, whatever the checkpoints say (WORKFLOW §2.8): show the screenshots and, once the user approves, record loops run decide --by user --topic mockup --note \"<answer>\". In a backlog lane, nobody answers: record loops run decide --topic needs-human --note \"mockup awaiting approval: <paths>\" and end with loops run end --outcome abandoned (BACKLOG §4)"
+	}
 	if s.Triage.Tier != "" || to.Index() <= PhaseIntake.Index() || s.Phase.Index() > PhaseIntake.Index() {
 		return ""
 	}
@@ -229,6 +247,13 @@ func nextProduct(s State, open []VerdictInfo) string {
 	return "have the product-reviewer prove every AC, then open the PR" + gateSuffix(s, PhaseProduct)
 }
 
+func mockupNote(s State) string {
+	if Skips(s, StepMockup) {
+		return ""
+	}
+	return "make the mockup (loops:design: screenshots at desktop and phone width), show it to the user whatever the checkpoints say and record loops run decide --by user --topic mockup --note \"<answer>\", then "
+}
+
 func nextPlan(s State) string {
 	last := ""
 	for _, v := range s.Verdicts {
@@ -238,7 +263,7 @@ func nextPlan(s State) string {
 	}
 	switch {
 	case last == StatusApprove:
-		return "the plan is approved: extract the lanes and enter implement" + gateSuffix(s, PhasePlan)
+		return "the plan is approved: " + mockupNote(s) + "extract the lanes and enter implement" + gateSuffix(s, PhasePlan)
 	case last == StatusChanges && s.PlanRounds >= MaxPlanRounds:
 		if Asks(s, PhasePlan) {
 			return "plan rounds exhausted: ask the user about the open blocking items"
@@ -247,9 +272,9 @@ func nextPlan(s State) string {
 	case last == StatusChanges:
 		return fmt.Sprintf("send plan-review.r%d.md back to the same planner (round %d of %d)", s.PlanRounds, s.PlanRounds+1, MaxPlanRounds)
 	case Skips(s, StepPlanner):
-		return "triage skipped the planner: write a short plan.v1.md yourself (one lane per AC), run loops plan check on it, then enter implement" + gateSuffix(s, PhasePlan)
+		return "triage skipped the planner: write a short plan.v1.md yourself (one lane per AC), run loops plan check on it, " + mockupNote(s) + "then enter implement" + gateSuffix(s, PhasePlan)
 	case Skips(s, StepPlanReview):
-		return "spawn the planner (triage skipped the plan-reviewer); when plan.v1.md passes loops plan check, enter implement" + gateSuffix(s, PhasePlan)
+		return "spawn the planner (triage skipped the plan-reviewer); when plan.v1.md passes loops plan check, " + mockupNote(s) + "enter implement" + gateSuffix(s, PhasePlan)
 	}
 	return "spawn the planner, then the plan-reviewer"
 }
