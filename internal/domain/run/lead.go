@@ -87,6 +87,21 @@ func FormatAsk(ps []Phase) string {
 	return strings.Join(ss, ",")
 }
 
+// MockupPending reports whether the run must still show its mockup to the
+// user: the triage kept the mockup step (touch ui) and no decision by the user
+// on the topic mockup is recorded. The lead's own decision never counts.
+func MockupPending(s State) bool {
+	if Skips(s, StepMockup) {
+		return false
+	}
+	for _, d := range s.Decisions {
+		if d.By == ByUser && d.Topic == "mockup" {
+			return false
+		}
+	}
+	return true
+}
+
 // Asks reports whether the lead stops for the user at phase p.
 func Asks(s State, p Phase) bool { return slices.Contains(s.Ask, p) }
 
@@ -207,6 +222,9 @@ func nextResearch(s State) string {
 // leaves intake only once it is triaged (WORKFLOW §2.8), so no run silently
 // pays for the full workflow; runs already past intake are never refused.
 func PhaseRefusal(s State, to Phase) string {
+	if to == PhaseImplement && MockupPending(s) {
+		return "the mockup needs the user's approval before implement, whatever the checkpoints say (WORKFLOW §2.8): show the screenshots and, once the user approves, record loops run decide --by user --topic mockup --note \"<answer>\". In a backlog lane, nobody answers: record loops run decide --topic needs-human --note \"mockup awaiting approval: <paths>\" and end with loops run end --outcome abandoned (BACKLOG §4)"
+	}
 	if s.Triage.Tier != "" || to.Index() <= PhaseIntake.Index() || s.Phase.Index() > PhaseIntake.Index() {
 		return ""
 	}
@@ -233,7 +251,7 @@ func mockupNote(s State) string {
 	if Skips(s, StepMockup) {
 		return ""
 	}
-	return "make the mockup (loops:design: screenshots at desktop and phone width, shown to the user at a plan checkpoint), then "
+	return "make the mockup (loops:design: screenshots at desktop and phone width), show it to the user whatever the checkpoints say and record loops run decide --by user --topic mockup, then "
 }
 
 func nextPlan(s State) string {

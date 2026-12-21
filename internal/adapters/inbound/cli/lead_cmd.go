@@ -65,7 +65,7 @@ func (l leadCmd) printCheckpoint(ctx context.Context, cmd string, p run.Phase, p
 	if err != nil {
 		return l.a.fail(cmd, err)
 	}
-	if run.Asks(st, p) {
+	if run.Asks(st, p) || (p == run.PhasePlan && run.MockupPending(st)) {
 		fmt.Fprintln(l.a.Out, prefix+"ask")
 	} else {
 		fmt.Fprintln(l.a.Out, prefix+"auto")

@@ -493,3 +493,51 @@ func TestMockupRunsOnlyWithUI(t *testing.T) {
 		t.Errorf("recheck skipped the mockup of a ui run: %v", got.Skip)
 	}
 }
+
+func TestMockupApprovalIsAlwaysHuman(t *testing.T) {
+	tri := func(sig Signals) Event {
+		tr := Decide(sig)
+		note, _ := json.Marshal(tr)
+		return Event{Kind: KindTriage, Name: string(tr.Tier), Note: string(note)}
+	}
+	ui := tri(Signals{Kind: TaskFeature, Files: 2, Touches: []Touch{TouchUI}})
+	plain := tri(Signals{Kind: TaskFeature, Files: 2})
+	ask := Event{Kind: KindAsk, Note: "none"}
+	user := Event{Kind: KindDecision, From: ByUser, Name: "mockup", Note: "approved"}
+	lead := Event{Kind: KindDecision, From: ByLead, Name: "mockup", Note: "looks fine"}
+	otherUser := Event{Kind: KindDecision, From: ByUser, Name: "plan", Note: "approved"}
+	cases := []struct {
+		name    string
+		s       State
+		pending bool
+	}{
+		{"ui, no approval, ask none", state(ask, ui, phase(PhasePlan)), true},
+		{"ui approved by the user", state(ui, user), false},
+		{"the lead cannot approve", state(ui, lead), true},
+		{"a user decision on another topic is not approval", state(ui, otherUser), true},
+		{"no ui", state(plain), false},
+		{"untriaged run already past intake", state(phase(PhaseImplement)), false},
+	}
+	for _, c := range cases {
+		if got := MockupPending(c.s); got != c.pending {
+			t.Errorf("%s: MockupPending = %v, want %v", c.name, got, c.pending)
+		}
+		refusal := PhaseRefusal(c.s, PhaseImplement)
+		if (refusal != "") != c.pending {
+			t.Errorf("%s: refusal = %q", c.name, refusal)
+		}
+		if c.pending {
+			for _, want := range []string{"loops run decide --by user --topic mockup", "needs-human", "abandoned"} {
+				if !strings.Contains(refusal, want) {
+					t.Errorf("%s: refusal %q lacks %q", c.name, refusal, want)
+				}
+			}
+		}
+	}
+	if got := PhaseRefusal(state(ask, ui), PhaseQA); got != "" {
+		t.Errorf("only implement waits for the mockup: %q", got)
+	}
+	if got := Next(state(ask, ui, phase(PhasePlan), verdict("plan", StatusApprove, 1))); !strings.Contains(got, "loops run decide --by user --topic mockup") {
+		t.Errorf("Next = %q, want the approval command", got)
+	}
+}
