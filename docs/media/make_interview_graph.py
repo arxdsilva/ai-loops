@@ -2,7 +2,7 @@
 """Generate the interview mode workflow graph (static SVG).
 
 Usage: make_interview_graph.py <out_dir>   (Python 3.12+)
-Writes loops-interview-graph.svg: how /loops:work --interview asks two rounds of
+Writes loops-interview-graph.svg: how /loops:interview asks two rounds of
 neutral questions and builds what the candidate decided (skills/interview).
 Shapes, colours and edge routing come from make_workflow_graph.py.
 """
@@ -70,7 +70,6 @@ RULES = [("decided", "an acceptance criterion with a test"),
          ("not decided", "left open, with what the code does")]
 node("g4", "gate", 146, R2 + 206, 260, 42, "decisions in the charter")
 edge("rules", "g4", "flow", ("b", 0.5), ("t", 0.5))
-NOTES.append((276, R2 + 272, "/loops:interview stops here: questions only"))
 
 # 5 build
 C5 = g.PH[BUILD]
@@ -184,7 +183,7 @@ def render():
         p.append(f'<marker id="m-{k}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" '
                  f'orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="{color}"/></marker>')
     p.append(f'</defs><rect width="{W}" height="{H}" fill="{g.BG}"/>')
-    p.append(txt(16, 40, "/loops:work --interview workflow", 26, INK, "800", "start"))
+    p.append(txt(16, 40, "/loops:interview workflow", 26, INK, "800", "start"))
     p.extend(g.draw_group(*x) for x in g.GROUPS)
     drawn = [g.edge_svg(e) for e in g.EDGES]
     p.extend(d for d, _ in drawn)

@@ -111,18 +111,23 @@ One session supervises, and every eligible open issue gets its own lane. A lane 
 
 The full rules are in [`specs/BACKLOG-ADVISORY.md`](specs/BACKLOG-ADVISORY.md) and [`specs/ADVISORY.md`](specs/ADVISORY.md).
 
-## Interview mode: show how the candidate thinks
+## Interview mode: show how you think
 
-For technical interviews where AI tools are allowed. loops reads the code the task touches and asks about real situations in it, in at most two short rounds. It recommends nothing: the candidate decides, and loops builds exactly that.
+For technical interviews where AI tools are allowed, with one command for each side of the table.
 
 ```sh
-/loops:work <task> --interview   # the questions, then the implementation
-/loops:interview <task>          # the questions only
+/loops:interview <task>             # you are the candidate: the questions, then the implementation
+/loops:interviewer <task>           # you run the interview: a private question guide
+/loops:interviewer <PR or branch>   # afterwards: review what the candidate decided and built
 ```
+
+**The candidate.** loops reads the code the task touches and asks about real situations in it, in at most two short rounds. It recommends nothing: the candidate decides, and loops builds and tests exactly that.
 
 <p align="center">
   <a href="docs/media/loops-interview-graph.svg"><img src="docs/media/loops-interview-graph.svg" alt="interview mode workflow: the lead reads the task and the code it touches, with no other agents, and keeps the situations that code allows (the same request twice, two at once, a failure halfway, late or out of order, no permission, old data, ten times the volume). Round 1 asks 1 to 4 neutral questions, for example: worker.go:88 retries three times, the e-mail went out and the job then failed, what should the retry do? The candidate picks to skip the e-mail. Round 2 is built from that answer: two workers pick up the same job and neither sees a sent e-mail yet, what happens? There is never a third round, and the candidate can say enough at any point. Decisions become acceptance criteria with a test, what is ruled out goes out of scope, and what is not decided is listed as left open. The lead or engineers build the choices as decided, loops gate must be green, and the pull request comes with a summary that has no score and no verdict" width="100%"></a>
 </p>
+
+**The interviewer.** Before the interview, loops turns the task and its code into a private guide: the situations to raise, follow-ups for each likely answer, and what strong and weak reasoning sounds like. Afterwards it compares the candidate's work with that guide and suggests what to ask next. It builds nothing and gives no hire or no-hire verdict.
 
 Details: [Interview mode](docs/GUIDE.md#interview-mode) in the guide.
 
@@ -233,7 +238,7 @@ Yes. Tickets can come from GitLab, Jira, Linear or plain text, and PRs can be Gi
 Yes. Add `--ask plan`, `--ask pr` or `--ask all`, put `"ask"` in `.loops/config.json`, or just say so in the request.
 
 ### Can I use it in a technical interview?
-Yes, where AI tools are allowed. `/loops:work <task> --interview` asks about edge cases and builds what the candidate decides, with no recommendations. See [Interview mode](#interview-mode-show-how-the-candidate-thinks).
+Yes, where AI tools are allowed. Candidates use `/loops:interview <task>`, which asks about edge cases and builds what they decide, with no recommendations. Interviewers use `/loops:interviewer` to prepare the questions and review the result. See [Interview mode](#interview-mode-show-how-you-think).
 
 ### Does it follow my team's conventions?
 Yes. Project rules always win, and each time one overrides a loops rule it is logged and posted as a PR comment.

@@ -17,7 +17,8 @@ For development, symlink the package so edits apply without reinstalling:
 
 ## Use
 
-- /loops:work <task>, /loops:interview <task>, /loops:init, /loops:status, /loops:report
+- /loops:work <task>, /loops:interview <task>, /loops:interviewer <task or PR>,
+  /loops:init, /loops:status, /loops:report
 - Role subagents live in agents/ (kind: local). Read-only roles get a tool
   allowlist without write_file or replace.
 - Hooks (hooks/hooks.json) run bin/loops with --platform gemini. Timeouts are in

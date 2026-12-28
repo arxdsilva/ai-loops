@@ -64,7 +64,7 @@ Flags on `/loops:work`:
 - `--full`: skip nothing (`loops run triage --full`, §2.8).
 - `--short`: run a small task in short mode without asking (`loops run triage --short`, §2.8). The user's own words ("keep it short", "quick run") mean the same.
 - `--clarify`: clarify the ticket again with the research briefs, and ask the user what they leave open (`loops run triage --clarify-research`, §2.1). The user's own words ("use the research to clarify the ticket") mean the same.
-- `--interview`: for a technical interview where the candidate works with AI tools (`loops:interview`, step 5 above). The candidate makes the design choices and the run builds them as decided: no role recommends an answer or replaces a choice with a design it prefers. The lead passes `--unclear --short` to `loops run triage` (no `--short` under `--full`): `--unclear` keeps the `clarify` step, and short mode applies where §2.8 allows it. `--clarify` is ignored with it, since its session recommends answers. A run nobody can answer ignores `--interview` and infers.
+- `--interview`: for the candidate in a technical interview that allows AI tools (`loops:interview`, step 5 above). `/loops:interview <task>` is the same run. The interviewer's side, `loops:interviewer`, prepares and reviews an interview without a run. The candidate makes the design choices and the run builds them as decided: no role recommends an answer or replaces a choice with a design it prefers. The lead passes `--unclear --short` to `loops run triage` (no `--short` under `--full`): `--unclear` keeps the `clarify` step, and short mode applies where §2.8 allows it. `--clarify` is ignored with it, since its session recommends answers. A run nobody can answer ignores `--interview` and infers.
 
 ### 2.1 Research
 

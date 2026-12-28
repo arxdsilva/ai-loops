@@ -1,14 +1,14 @@
 ---
 name: interview
-description: Use in a technical interview where the candidate works with AI tools, when the user says they are being interviewed or are interviewing someone, invokes /loops:interview, or passes --interview to /loops:work - at most two short rounds of neutral questions, built from the code the task touches, that bring up edge cases and let the candidate show depth. Never recommends an answer; the candidate decides and the code follows.
-argument-hint: "<task, ticket ref or text>"
+description: Use when the user is the candidate in a technical interview that allows AI tools, invokes /loops:interview, or passes --interview to /loops:work - works the task end to end, from at most two short rounds of neutral questions about edge cases in the code to the implementation, tests and gate. Never recommends an answer; the candidate decides and the code follows. For the person running the interview, use loops:interviewer.
+argument-hint: "<task, ticket ref or text> [any /loops:work flag, e.g. --no-pr, --full]"
 ---
 
 # Interview
 
-For a technical interview in which the candidate may use AI tools. The candidate makes the design choices; you bring the situations worth thinking about, then build what they chose. The aim is to show how the candidate reasons, not to reach the ideal solution. "The candidate" is whoever answers in this session.
+For the candidate in a technical interview that allows AI tools. It covers the whole task: the questions, then the implementation, its tests and the gate. The candidate makes the design choices; you bring the situations worth thinking about, then build what they chose. The aim is to show how the candidate reasons, not to reach the ideal solution. "The candidate" is whoever answers in this session.
 
-This is not `loops:clarify`, which recommends an answer and infers what is open. Here a recommendation would answer for the candidate.
+This is not `loops:clarify`, which recommends an answer and infers what is open. Here a recommendation would answer for the candidate. The person running the interview uses `loops:interviewer`.
 
 ## The neutrality rule
 
@@ -21,17 +21,19 @@ It holds from the first question to the final summary:
 
 ## When
 
-- `/loops:interview <task, ticket ref or text>`: the questions only. The output is the task with the candidate's decisions, ready for `/loops:work ... --interview`.
-- `/loops:work <task> --interview`: the questions at intake in place of clarify (WORKFLOW §2.0 step 5), then the implementation. It runs short where triage allows it (WORKFLOW §2.8).
+- `/loops:interview <task> [flags]` is `/loops:work <task> [flags] --interview`. Invoked this way, load `loops:work` now and run it from its step 0 with `--interview` added to the arguments. It is always a run: do not stop after the questions.
+- When that run reaches its clarify step (WORKFLOW §2.0 step 5), it follows steps 1 to 3 below in place of `loops:clarify`, and steps 4 and 5 until it ends. It runs short where triage allows it (WORKFLOW §2.8).
+- The user is the one running the interview, not taking it: use `loops:interviewer`.
 - Nobody can answer (a headless run, a backlog lane): there is no interview; run `loops:clarify`.
 
 ## 1. Prepare: read little, start soon
 
 The candidate is on the clock. Do this yourself, with no agents and no web research.
 
-1. Read the task: `$RUN/ticket.md` in a run; otherwise the user's text, or the issue through a read-only call (`gh issue view`, `glab issue view`, the connected MCP tool).
+1. Read the task: `$RUN/ticket.md`.
 2. Find the code it touches: one or two greps, then at most six ranged reads. Look for the entry point, the state it writes, what calls it, and what happens on failure today. With no code yet, work from the task alone.
 3. Do not ask what the task or the code already settles.
+4. Do not open `.loops/interviews/`: it holds the interviewer's notes. If you come across one, say so and leave it unread.
 
 ## 2. Find the situations
 
@@ -74,7 +76,7 @@ Each question:
 
 ## 4. Build what was decided
 
-In a run, the candidate's decisions are the charter's:
+The candidate's decisions are the charter's:
 - Each becomes an acceptance criterion a test can prove, citing its item: "AC-4: a second export request while one is running is rejected (K3)". What they ruled out goes to out of scope.
 - List them under the charter's Constraints as `Candidate decision (K<n>)`. No role replaces one with a design it prefers, and no reviewer fails the work for the choice itself, only for not doing what was decided.
 - A new design point found while building is not asked (the rounds are over) and is left open.
@@ -84,13 +86,11 @@ In a run, the candidate's decisions are the charter's:
 
 ## 5. Record and close
 
-**In a run**, write `$RUN/clarifications.md` under `## Session <date> (interview)`, in the line format and numbering of `loops:clarify` step 6, and log each item as that step says:
+Write `$RUN/clarifications.md` under `## Session <date> (interview)`, in the line format and numbering of `loops:clarify` step 6, and log each item as that step says:
 - decided: `asked`, logged with `--by user`, with the candidate's reason when they gave one;
 - left open: `A: left open; the code <does what>`, marked `inferred`, which also becomes a charter assumption.
 
 Do not edit `ticket.md`. When an answer changes the triage signals (a new touch, more files), run `loops run triage` again with the new ones before leaving intake.
-
-**Without a run**, print the task in the reply: title, goal, `## Acceptance criteria`, `## Out of scope`, and `## Clarifications` with the item lines. Write a file, or edit the issue, only when asked. A run started from it treats those points as settled.
 
 **Summary**, at most 8 lines, at the end of the questions and again at the end of the run: what the candidate decided and why, in their words; what was left open and what the code does there; and behaviour that follows from a decision, stated as a fact ("with K3, a retry after a crash sends the e-mail twice"). It gives no score, verdict or suggestion.
 

@@ -229,11 +229,22 @@ Unclear tickets go through the `clarify` skill at intake, which records each inf
 
 ## Interview mode
 
-For a technical interview where the candidate may use AI tools. `/loops:work <task> --interview` reads the code the task touches and asks at most two short rounds of questions, up to four each. The questions are concrete situations (a retry, two requests at once, a failure halfway), and the second round goes deeper on the answers to the first.
+For a technical interview where the candidate may use AI tools. Each side has its own command.
+
+### For the candidate: `/loops:interview <task>`
+
+It works the task end to end, and takes the same flags as `/loops:work` (`/loops:work <task> --interview` is the same run). It first reads the code the task touches and asks at most two short rounds of questions, up to four each. The questions are concrete situations (a retry, two requests at once, a failure halfway), and the second round goes deeper on the answers to the first.
 
 The candidate makes the choices. loops shows neutral options with no recommendation, then builds what was decided, even when it would have chosen differently. Each decision becomes a tested acceptance criterion. Points the candidate did not decide are listed as left open, with what the code does there. The run is short where the task allows it, and the gate still runs in full.
 
-`/loops:interview <task>` asks the questions without building anything.
+### For the interviewer: `/loops:interviewer`
+
+It builds nothing, starts no run and posts nothing.
+
+- **Prepare**: `/loops:interviewer <task>` reads the task and its code and writes a guide: the situations to raise, follow-ups for each likely answer, what strong and weak reasoning sounds like, and a nudge for a candidate who is stuck. Say how long the interview is and it fits the questions to the time (60 minutes otherwise).
+- **Review**: `/loops:interviewer <PR or branch>` compares the candidate's work with the guide: what they decided, what they left open, whether the code does what they decided, and what to ask next. It reads the code without running it, and gives no score or hire verdict.
+
+The guide is saved in `.loops/interviews/`, which git ignores. It holds the answers to listen for, so do not share that checkout with the candidate.
 
 ## Lessons across runs
 

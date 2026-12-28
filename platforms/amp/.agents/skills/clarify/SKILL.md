@@ -15,7 +15,7 @@ The goal: a developer should be able to pin down every detail of a ticket before
 - Outside a run, when a developer asks to clarify a ticket or text. Then the output is the list only (step 7).
 - Standalone: `/loops:clarify <ticket ref or text>` with no run infers and prints the list. Add `--ask` to be asked the open points instead (step 4). Inside a run, the mode follows the intake checkpoint.
 - After research, when the user asked for research-backed clarification (`--clarify` on `/loops:work`, or in their own words; the triage signal `clarify_research`). See "Research session" below. Outside a run, research needs one: start `/loops:work <ticket> --clarify`.
-- In a technical interview, use `loops:interview` instead: this skill recommends answers. Points a ticket already lists under `## Clarifications` are settled: mark them `Clear`.
+- For the candidate in a technical interview, use `loops:interview` instead: this skill recommends answers. Points a ticket already lists under `## Clarifications` are settled: mark them `Clear`.
 
 ## Inputs
 
