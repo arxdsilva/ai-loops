@@ -39,7 +39,7 @@ Idempotent setup for the current repo. **Never overwrite an existing file withou
 @AGENTS.md
 ```
    If present without `@AGENTS.md`, offer to append that line.
-6. **Tool check.** For each detected pack, `loops lang show <id>` lists its `checks` with `tool`, `required`, `default` and `install`. Run `command -v` for each distinct tool, plus `gh` (GitHub PRs) and `glab` (GitLab MRs), and print a table: tool, pack, present/missing, effect of missing:
+6. **Tool check.** For each detected pack, `loops lang show <id>` (add `--variant <v>` when step 1a showed one) lists its `checks` with `tool`, `required`, `default` and `install`. Run `command -v` for each distinct tool, plus `gh` (GitHub PRs) and `glab` (GitLab MRs), and print a table: tool, pack, present/missing, effect of missing:
    - a required check's tool: the gate fails (or uses the check's logged fallback);
    - an optional check's tool: the gate skips it and prints its `install` hint;
    - a `default: off` check (vulnerability scans): only matters when enabled.

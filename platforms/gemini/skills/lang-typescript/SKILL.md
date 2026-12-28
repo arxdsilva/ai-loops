@@ -39,11 +39,12 @@ JavaScript has no race detector, so the policy is `race.mode = none` (WORKFLOW Â
 Retries stay off: never `--retry.count` above 0, `retry:` in config, or `jest.retryTimes`; never `--no-randomize`, `--sequence.shuffle=false` or `--sequence.concurrent=false`. A flaky test is a shared-state bug: find the module state, the un-awaited promise, or the check-then-act across `await` (`concurrency.md`). jest 30 needs `--randomize`. With the `node-test` runner, `test` is `node --test` and `test-repeat` runs it twice more. Neither is shuffled, since `--test-randomize` needs Node 26.1+. Both use Node's default test file globs, not the paths or flags in the project's own script: a suite that needs a loader (`--import tsx`) or a custom path fails the gate or is missed.
 
 ## 5. Coverage recipe
-`vitest run --coverage --coverage.provider=v8 --coverage.reporter=lcov --coverage.reportsDirectory={coverage_dir}` writes `{coverage_dir}/lcov.info`; loops reads `DA:` lines of changed non-test source files. Wave 0 prerequisites (architect or `typescript-engineer`, each logged as an override when it deviates from the repo):
+`vitest run --coverage --coverage.provider=v8 --coverage.reporter=lcov --coverage.reportsDirectory={coverage_dir}` writes `{coverage_dir}/lcov.info`; loops reads `DA:` lines of changed non-test source files. Wave 0 prerequisites (architect or `typescript-engineer`, each logged as an override when it deviates from the repo). The `node-test` runner needs none of them; adding a vitest config would switch the gate to vitest:
 - `@vitest/coverage-v8` in devDependencies (jest: built in; bun: built in).
 - `vitest.config.ts` with `test.coverage.include: ['src/**/*.ts']` so untested files count, and `coverage.exclude` for `*.d.ts`, generated code, migrations, `main.ts`. Without a vitest or vite config the gate falls back to jest, so commit this file.
-- `node-test` runner: nothing to install (checked on Node 20.20 to 26); the gate adds `--experimental-test-coverage` and the lcov reporter. A changed source file that no test loads counts as untested.
 - `testTimeout` and `hookTimeout` set, `isolate: true` and the `forks` pool (the defaults), `restoreMocks: true`.
+
+With the `node-test` runner there is nothing to install (checked on Node 20.20 to 26): the gate adds `--experimental-test-coverage` and the lcov reporter. A source file that no test loads counts as untested, except that when the tests load no source file at all, only new files count, not changed ones.
 
 ## 6. Layer map
 ```
