@@ -10,7 +10,7 @@ Idempotent setup for the current repo. **Never overwrite an existing file withou
 
 1. **Preconditions.** `git rev-parse --show-toplevel` (cd there).
 1a. **Languages.** Run `loops lang detect` and show each detected pack with its root and variant (`loops lang list` shows every available pack).
-   - Nothing detected, or a root is wrong (an unusual layout, a monorepo, a manifest deeper than detection looks): explain that `languages` in `.loops/config.json` pins packs and replaces detection, e.g. `"languages": [{"id": "python", "root": "services/api", "variant": "uv"}, {"id": "go", "root": "."}]` (`root` defaults to `.`; `variant` picks a build tool, `loops lang show <id> --variant v`). Offer to add it, then re-run `loops lang detect`.
+   - Nothing detected, or a root is wrong (an unusual layout, a monorepo, a manifest deeper than detection looks): explain that `languages` in `.loops/config.json` pins packs and replaces detection, e.g. `"languages": [{"id": "python", "root": "services/api", "variant": "uv"}, {"id": "go", "root": "."}]` (`root` defaults to `.`; `variant` picks a build tool, a test runner or both, e.g. `pnpm+node-test`; `loops lang show <id> --variant v`). Offer to add it, then re-run `loops lang detect`.
    - A language with no pack: say that loops still runs the workflow there, but the gate checks nothing for it. Continue setup.
 2. **`.loops/config.json`.** Run `loops init` (WORKFLOW §5). It writes the minimal file below when absent and keeps an existing one; `loops run start` refuses a project without it. Every value is the default, written out so the team sees and reviews its choices:
 ```json

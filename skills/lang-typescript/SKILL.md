@@ -8,7 +8,7 @@ description: Use when writing, reviewing, testing or setting up TypeScript or Ja
 Rule book: `specs/languages/typescript/RULES.md` (IDs `TS-<SEC>-NN`). Pack data: `specs/languages/typescript/pack.json`. Universal rules: `specs/ARCHITECTURE.md`, `specs/SOLID.md`; do not restate them.
 
 ## 1. When it applies
-`loops lang detect` reports `typescript` (a `package.json` or `tsconfig.json` at the root). The pack picks a variant from the lockfile: `package-lock.json` is npm (the base), `pnpm-lock.yaml`, `yarn.lock` (Yarn Berry), `bun.lock`. Deno has no variant: `deno.json` projects use the commands in `testing.md` as project overrides.
+`loops lang detect` reports `typescript` (a `package.json` or `tsconfig.json` at the root). The pack picks a variant from the lockfile: `package-lock.json` is npm (the base), `pnpm-lock.yaml`, `yarn.lock` (Yarn Berry), `bun.lock`. On top of it, the pack picks the runner `node-test` when `package.json` contains `node --test` and the project has no vitest or jest (no `vitest.config.*`, `vitest.workspace.*` or `jest.config.*`, and neither name as a string in `package.json`); detection then shows `node-test`, or `pnpm+node-test`. Deno has no variant: `deno.json` projects use the commands in `testing.md` as project overrides.
 
 ## 2. Project rules first
 Follow the repo's own configs over this pack: ESLint flat config or Biome, Prettier, `tsconfig`, the package manager, the test runner, the framework's layout. Log every deviation: `loops run override --rule "<loops rule>" --project "<project rule, file:line>" --note "<what you did>"` (`ROLES.md`, Project rules first). Never add a second formatter or linter next to the project's.
@@ -25,7 +25,7 @@ Follow the repo's own configs over this pack: ESLint flat config or Biome, Prett
 | `biome` | `npx --no-install biome ci .` | `biome.json[c]`; replaces Prettier and ESLint |
 | `build` | `npm run build --if-present` | always |
 | `arch`, `depcruise` | `loops arch`; `depcruise src --config .dependency-cruiser.cjs` | `depcruise` needs its config |
-| `test`, `test-repeat` | vitest (jest when no vitest or vite config; `bun test` in the bun variant), see §4 | always |
+| `test`, `test-repeat` | vitest (jest when no vitest or vite config; `bun test` in the bun variant; `node --test` with the `node-test` runner), see §4 | always |
 | `coverage` | new-code lcov coverage at least 70% (WORKFLOW §6) | after `test` |
 | `npm-audit`, `osv-scanner` | `npm audit --audit-level=high --omit=dev`; `osv-scanner scan source -r .` | `--vuln` only |
 
@@ -36,12 +36,13 @@ JavaScript has no race detector, so the policy is `race.mode = none` (WORKFLOW �
 1. `test`: the whole suite, `--sequence.shuffle.files --sequence.shuffle.tests --sequence.concurrent`. vitest prints "Running tests with seed ..."; paste that seed in a failure report and replay with `--sequence.seed=N`.
 2. `test-repeat`: `vitest run --repeats=2` with the same shuffle and concurrency, over the whole suite (`--changed` has no git base in the gate, so it would repeat nothing once changes are committed).
 
-Retries stay off: never `--retry.count` above 0, `retry:` in config, or `jest.retryTimes`; never `--no-randomize`, `--sequence.shuffle=false` or `--sequence.concurrent=false`. A flaky test is a shared-state bug: find the module state, the un-awaited promise, or the check-then-act across `await` (`concurrency.md`). Node's `node:test` needs `--test-randomize --test-concurrency` (Node 26.1+); jest 30 needs `--randomize`.
+Retries stay off: never `--retry.count` above 0, `retry:` in config, or `jest.retryTimes`; never `--no-randomize`, `--sequence.shuffle=false` or `--sequence.concurrent=false`. A flaky test is a shared-state bug: find the module state, the un-awaited promise, or the check-then-act across `await` (`concurrency.md`). jest 30 needs `--randomize`. With the `node-test` runner, `test` is `node --test` and `test-repeat` runs it twice more. Neither is shuffled, since `--test-randomize` needs Node 26.1+. Both use Node's default test file globs, not the paths or flags in the project's own script: a suite that needs a loader (`--import tsx`) or a custom path fails the gate or is missed.
 
 ## 5. Coverage recipe
 `vitest run --coverage --coverage.provider=v8 --coverage.reporter=lcov --coverage.reportsDirectory={coverage_dir}` writes `{coverage_dir}/lcov.info`; loops reads `DA:` lines of changed non-test source files. Wave 0 prerequisites (architect or `typescript-engineer`, each logged as an override when it deviates from the repo):
 - `@vitest/coverage-v8` in devDependencies (jest: built in; bun: built in).
 - `vitest.config.ts` with `test.coverage.include: ['src/**/*.ts']` so untested files count, and `coverage.exclude` for `*.d.ts`, generated code, migrations, `main.ts`. Without a vitest or vite config the gate falls back to jest, so commit this file.
+- `node-test` runner: nothing to install (checked on Node 20.20 to 26); the gate adds `--experimental-test-coverage` and the lcov reporter. A changed source file that no test loads counts as untested.
 - `testTimeout` and `hookTimeout` set, `isolate: true` and the `forks` pool (the defaults), `restoreMocks: true`.
 
 ## 6. Layer map

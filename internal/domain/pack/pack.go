@@ -54,6 +54,7 @@ type Pack struct {
 	Detect       []Marker               `json:"detect"`
 	DetectNot    []Marker               `json:"detect_not,omitempty"`
 	Variants     []Variant              `json:"variants,omitempty"`
+	Runners      []Variant              `json:"runners,omitempty"`
 	Scope        Scope                  `json:"scope"`
 	SourceGlobs  []string               `json:"source_globs"`
 	TestGlobs    []string               `json:"test_globs"`
@@ -104,6 +105,7 @@ type Marker struct {
 type Variant struct {
 	Name         string              `json:"name"`
 	Detect       []Marker            `json:"detect"`
+	DetectNot    []Marker            `json:"detect_not,omitempty"`
 	Checks       []Check             `json:"checks,omitempty"`
 	TestCommands []TestCommand       `json:"test_commands,omitempty"`
 	Coverage     *Coverage           `json:"coverage,omitempty"`

@@ -299,7 +299,7 @@ func (v *validator) placeholders() {
 		}
 	}
 	all := append([]Check{}, v.p.Checks...)
-	for _, vr := range v.p.Variants {
+	for _, vr := range slices.Concat(v.p.Variants, v.p.Runners) {
 		all = append(all, vr.Checks...)
 	}
 	for _, c := range all {
@@ -318,15 +318,25 @@ func (v *validator) placeholders() {
 
 func (v *validator) variants() {
 	seen := map[string]bool{}
-	for _, vr := range v.p.Variants {
+	v.variantList("variants", v.p.Variants, seen)
+	v.variantList("runners", v.p.Runners, seen)
+}
+
+func (v *validator) variantList(field string, list []Variant, seen map[string]bool) {
+	for _, vr := range list {
 		if vr.Name == "" || seen[vr.Name] {
-			v.fail("variants: empty or duplicate name %q", vr.Name)
+			v.fail("%s: empty or duplicate name %q", field, vr.Name)
+		}
+		if strings.Contains(vr.Name, "+") {
+			v.fail("%s: name %q contains +", field, vr.Name)
 		}
 		seen[vr.Name] = true
-		v.markers("variants."+vr.Name+".detect", vr.Detect, true)
-		v.checks("variants."+vr.Name+".checks", vr.Checks)
+		where := field + "." + vr.Name
+		v.markers(where+".detect", vr.Detect, true)
+		v.markers(where+".detect_not", vr.DetectNot, false)
+		v.checks(where+".checks", vr.Checks)
 		if vr.Coverage != nil && vr.Coverage.Format != "" && !slices.Contains(Formats, vr.Coverage.Format) {
-			v.fail("variants.%s.coverage.format %q not in %v", vr.Name, vr.Coverage.Format, Formats)
+			v.fail("%s.coverage.format %q not in %v", where, vr.Coverage.Format, Formats)
 		}
 	}
 }

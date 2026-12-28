@@ -3,7 +3,7 @@
 Rules: RULES.md TEST. Universal: `specs/TESTING.md`; `skills/testing` for TDD flow. Race policy: SKILL.md §4.
 
 ## Runner (TS-TEST-01, 02)
-- Default vitest (ESM and TS native). Jest 30 for existing suites (NestJS default). `node:test` for zero-dependency libraries. Bun: `bun test`. Deno: `deno test`. E2E: supertest, Fastify `app.inject()`, Hono `app.request()`, Playwright for browsers.
+- Default vitest (ESM and TS native). Jest 30 for existing suites (NestJS default). `node:test` for zero-dependency libraries (gate runner `node-test`, SKILL.md §1). Bun: `bun test`. Deno: `deno test`. E2E: supertest, Fastify `app.inject()`, Hono `app.request()`, Playwright for browsers.
 - Test files: `*.test.ts`, `*.spec.ts`, `*.e2e-spec.ts`, `__tests__/**`, `test/**` (and JS twins). The test guard recognises these globs.
 
 ## Style (TS-TEST-03, 04, 10)
