@@ -168,7 +168,8 @@ Two values differ from go.md's research block:
 | `schema` | int | pack schema version | new | 1 |
 | `id`, `name`, `versions` | | as in the draft | draft | |
 | `detect[]` | `{file}` or `{glob}`, optional `contains` | init and variant selection; `contains` is a substring match on the file | draft + csharp MTP | `go.mod` |
-| `variants[]` | `{name, detect, ...partial pack}` | first matching variant overlays the base; `checks` merge by `name` | java `variants`, csharp `test_variants` | `[]` |
+| `variants[]` | `{name, detect, detect_not, ...partial pack}` | first matching variant overlays the base; `checks` merge by `name` | java `variants`, csharp `test_variants` | `[]` |
+| `runners[]` | same shape as `variants[]` | first matching test runner overlays the pack after the build-tool variant; the names join as `pnpm+node-test` | typescript `node-test` | `[]` |
 | `scope` | `{pkgs[], pkg_dirs[]}` | defaults for `{pkgs}`/`{pkg_dirs}`; `--pkgs` overrides | new (fmtDirs, `./...`) | `./...`, `.` |
 | `source_globs`, `test_globs`, `generated` | | as in the draft; coverage candidates and ownership use them | draft | |
 | `manifest` | string | file that defines `{manifest_dir}` | rust `{crate_dir}` | absent |

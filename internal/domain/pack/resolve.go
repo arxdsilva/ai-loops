@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/arxdsilva/ai-loops/internal/domain/glob"
@@ -80,27 +81,47 @@ func (p Pack) Detected(v View) bool {
 // Resolve applies the first variant whose markers all match (in order) and
 // returns the effective pack; without a match it returns p unchanged.
 func (p Pack) Resolve(v View) Pack {
-	for _, vr := range p.Variants {
-		if Matches(vr.Detect, v) {
-			return p.apply(vr)
+	for _, list := range [][]Variant{p.Variants, p.Runners} {
+		if i := slices.IndexFunc(list, func(vr Variant) bool { return vr.matches(v) }); i >= 0 {
+			p = p.apply(list[i])
 		}
 	}
 	return p
 }
 
+func (vr Variant) matches(v View) bool {
+	return Matches(vr.Detect, v) && !AnyMatches(vr.DetectNot, v)
+}
+
 // WithVariant returns the pack with the named variant applied.
 func (p Pack) WithVariant(name string) (Pack, error) {
-	for _, vr := range p.Variants {
-		if vr.Name == name {
-			return p.apply(vr), nil
+	unknown := fmt.Errorf("pack %s: no variant %q", p.ID, name)
+	tool, runner, both := strings.Cut(name, "+")
+	out := p
+	if i := indexVariant(p.Variants, tool); i >= 0 {
+		out = out.apply(p.Variants[i])
+		if !both {
+			return out, nil
 		}
+	} else if both {
+		return Pack{}, unknown
+	} else {
+		runner = tool
 	}
-	return Pack{}, fmt.Errorf("pack %s: no variant %q", p.ID, name)
+	i := indexVariant(p.Runners, runner)
+	if i < 0 {
+		return Pack{}, unknown
+	}
+	return out.apply(p.Runners[i]), nil
+}
+
+func indexVariant(list []Variant, name string) int {
+	return slices.IndexFunc(list, func(vr Variant) bool { return vr.Name == name })
 }
 
 func (p Pack) apply(vr Variant) Pack {
 	out := p
-	out.Variant = vr.Name
+	out.Variant = strings.TrimPrefix(p.Variant+"+"+vr.Name, "+")
 	out.Checks = mergeChecks(p.Checks, vr.Checks)
 	if len(vr.TestCommands) > 0 {
 		out.TestCommands = vr.TestCommands

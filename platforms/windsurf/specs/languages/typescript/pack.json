@@ -205,6 +205,83 @@
       ]
     }
   ],
+  "runners": [
+    {
+      "name": "node-test",
+      "detect": [
+        {
+          "file": "package.json",
+          "contains": "node --test"
+        }
+      ],
+      "detect_not": [
+        {
+          "glob": "vitest.config.*"
+        },
+        {
+          "glob": "vitest.workspace.*"
+        },
+        {
+          "glob": "jest.config.*"
+        },
+        {
+          "file": "package.json",
+          "contains": "\"vitest\""
+        },
+        {
+          "file": "package.json",
+          "contains": "\"jest\""
+        }
+      ],
+      "checks": [
+        {
+          "name": "test",
+          "argv": [
+            "node",
+            "--test",
+            "{coverage_args}"
+          ],
+          "required": true,
+          "tool": "node",
+          "coverage_args": [
+            "--experimental-test-coverage",
+            "--test-reporter=spec",
+            "--test-reporter-destination=stdout",
+            "--test-reporter=lcov",
+            "--test-reporter-destination={coverage_dir}/lcov.info"
+          ],
+          "when_file": [
+            "package.json"
+          ],
+          "signal_regex": "^\\s*✖|AssertionError|Unhandled (Rejection|Error)|ERR_",
+          "note": "Node's built-in runner with its default file globs; paths and flags in the project's own script are not used"
+        },
+        {
+          "name": "test-repeat",
+          "argv": [
+            "node",
+            "--test"
+          ],
+          "required": true,
+          "tool": "node",
+          "when_file": [
+            "package.json"
+          ],
+          "repeat": 2,
+          "note": "Repeats the whole suite; not shuffled, because --test-randomize needs Node 26.1+"
+        }
+      ],
+      "race": {
+        "mode": "none",
+        "checks": [
+          "test",
+          "test-repeat"
+        ],
+        "reason": "JavaScript has no data-race detector; races are logical interleavings across await, or SharedArrayBuffer use in worker_threads",
+        "substitute": "test files run concurrently, plus the whole suite run twice more; not shuffled, because node:test --test-randomize needs Node 26.1+"
+      }
+    }
+  ],
   "source_globs": [
     "**/*.ts",
     "**/*.tsx",
