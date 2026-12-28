@@ -11,6 +11,7 @@ The reference behind the [readme](../README.md): installing on every platform, u
 - [Optional limits](#optional-limits)
 - [Skipping steps on simple tasks](#skipping-steps-on-simple-tasks)
 - [Checkpoints and decisions](#checkpoints-and-decisions)
+- [Interview mode](#interview-mode)
 - [Project rules win](#project-rules-win)
 - [Guardrails (hooks)](#guardrails-hooks)
 - [Behavioural evals](#behavioural-evals)
@@ -225,6 +226,14 @@ The main session is the run's master agent (the lead). It runs every phase from 
 You are asked only at the phases you opt into: `--ask plan,pr` (or `all`), `"ask"` in `.loops/config.json`, or say "let me approve the plan" in the request. The full table of defaults is in [WORKFLOW §2.7](../specs/WORKFLOW.md).
 
 Unclear tickets go through the `clarify` skill at intake, which records each inference rather than guessing silently. With `--ask intake` (or `"ask": ["intake"]` in `.loops/config.json`) those open points are put to you before research starts.
+
+## Interview mode
+
+For a technical interview where the candidate may use AI tools. `/loops:work <task> --interview` reads the code the task touches and asks at most two short rounds of questions, up to four each. The questions are concrete situations (a retry, two requests at once, a failure halfway), and the second round goes deeper on the answers to the first.
+
+The candidate makes the choices. loops shows neutral options with no recommendation, then builds what was decided, even when it would have chosen differently. Each decision becomes a tested acceptance criterion. Points the candidate did not decide are listed as left open, with what the code does there. The run is short where the task allows it, and the gate still runs in full.
+
+`/loops:interview <task>` asks the questions without building anything.
 
 ## Lessons across runs
 
